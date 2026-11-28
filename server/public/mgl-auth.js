@@ -32,6 +32,8 @@
   window.MGL_LOGOUT = function () { of('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).finally(function () { try { Object.keys(localStorage).forEach(function (k) { if (/^mgl_/.test(k) && !/_settings$/.test(k)) localStorage.removeItem(k); }); localStorage.removeItem('mgl_session_user'); } catch (e) {} location.href = '/login.html'; }); };
   var css = '#mgl-me{position:fixed;left:14px;bottom:14px;z-index:900;display:flex;align-items:center;gap:8px;background:#0F1E3D;color:#fff;border-radius:999px;padding:6px 8px 6px 12px;font:600 12.5px "IBM Plex Sans",system-ui,sans-serif;box-shadow:0 6px 20px rgba(15,30,61,.25)}' +
     '#mgl-me .r{font-weight:500;color:#9EC5FE;font-size:11px}#mgl-me a{color:#fff;text-decoration:none;background:rgba(255,255,255,.12);border-radius:999px;padding:4px 10px;font-weight:600}#mgl-me a:hover{background:#005AAA}' +
+    '.mgl-homebtn{display:inline-flex;align-items:center;gap:6px;margin-left:12px;padding:7px 12px;border-radius:8px;background:#0F1E3D;color:#fff!important;font:600 12.5px "IBM Plex Sans",system-ui,sans-serif;text-decoration:none;white-space:nowrap}.mgl-homebtn:hover{background:#005AAA}' +
+    '.mgl-navhome{display:flex!important;align-items:center;gap:8px;margin:0 0 10px;padding:9px 12px!important;border-radius:8px;background:#EEF4FF;color:#005AAA!important;font-weight:700!important;text-decoration:none}.mgl-navhome:hover{background:#D1E0FF}' +
     '.mgl-hide{display:none!important}@media print{#mgl-me{display:none}}';
   document.addEventListener('DOMContentLoaded', function () {
     var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
@@ -40,6 +42,11 @@
     d.innerHTML = '<span>' + esc(me.name) + ' <span class="r">· ' + esc(me.role_label) + (me.team ? ' · ' + esc(me.team) : '') + '</span></span><a href="/" title="All modules">⌂ Portal</a><a href="#" id="mgl-out">Sign out</a>';
     document.body.appendChild(d);
     document.getElementById('mgl-out').addEventListener('click', function (e) { e.preventDefault(); window.MGL_LOGOUT(); });
+    // a clear way back to the Portal (all modules) in every module: header button + first item of the left menu
+    var logo = document.querySelector('header.top .logo');
+    if (logo && !document.querySelector('.mgl-homebtn')) { var hb = document.createElement('a'); hb.className = 'mgl-homebtn'; hb.href = '/'; hb.title = 'Back to the Portal — all modules'; hb.textContent = '⌂ All modules'; logo.insertAdjacentElement('afterend', hb); }
+    var nav = document.querySelector('nav.nav');
+    if (nav && !nav.querySelector('.mgl-navhome')) { var nh = document.createElement('a'); nh.className = 'mgl-navhome'; nh.href = '/'; nh.textContent = '⌂ Portal — all modules'; nav.insertBefore(nh, nav.firstChild); }
     // storage is managed by the login now: hide the old "browser only / API key" settings
     var hide = function () {
       document.querySelectorAll('[data-s="storage.mode"],[data-s="storage.url"],[data-s="storage.key"],[data-s="storage.user"],[data-s="source"],[data-s="me"]').forEach(function (el) { var c = el.closest('.f, label'); if (c) c.classList.add('mgl-hide'); });
