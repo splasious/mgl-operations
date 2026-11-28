@@ -35,8 +35,12 @@ const JOBS = [
   ['director.miami', 'MGL-2026-01053', 'Doral Wholesale', 'N. Alvarez', 'FCL', 'Miami, FL', 'Jebel Ali, UAE', 'Hapag-Lloyd', '40HC', 1, 'Accepted', 35, [['OFR', 'F', 'Ocean freight', 'Per container', 3300, 2780]], { booking: 1, dr: 1 }]
 ];
 async function seed(app, pool) {
-  const exists = (await pool.sys('SELECT 1 FROM mgl.app_user WHERE lower(email) = $1', ['asha@' + D])).rowCount;
-  if (exists || !process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
+  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
+  // several serverless instances can start together: only the one that gets this lock seeds
+  const got = (await pool.sys("SELECT pg_try_advisory_lock(7342002) AS ok")).rows[0].ok;   // session lock on a pooled connection; released when it idles out
+  if (!got) return;
+  const exists = (await pool.sys('SELECT 1 FROM mgl.team WHERE name = $1', ['Team Mumbai'])).rowCount;
+  if (exists) return;
   const srv = await new Promise(ok => { const s = http.createServer(app).listen(0, '127.0.0.1', () => ok(s)); });
   const base = `http://127.0.0.1:${srv.address().port}`;
   const mk = () => { let c = ''; return async (method, p, body) => { const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', Cookie: c }, body: body ? JSON.stringify(body) : undefined }); const sc = r.headers.get('set-cookie'); if (sc) c = sc.split(';')[0]; const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(`${method} ${p}: ${j.error || r.status}`); return j; }; };
