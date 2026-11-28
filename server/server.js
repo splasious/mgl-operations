@@ -14,7 +14,10 @@ const express = require('express');
 const { Pool } = require('pg');
 const nodemailer = require('nodemailer');
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : undefined });
+/* Use a DIRECT (non-pooled) connection: each request sets its user/role on its connection (row-level security).
+   On Vercel + Neon that is DATABASE_URL_UNPOOLED; a transaction-mode pooler (PgBouncer) must not be used. */
+const DB_URL = process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || process.env.DATABASE_URL;
+const pool = new Pool({ connectionString: DB_URL, max: process.env.VERCEL ? 3 : 10, idleTimeoutMillis: 10000, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : undefined });
 pool.on('error', e => console.error('PostgreSQL connection lost:', e.message));   // keep serving; the pool reconnects
 const PORT = +process.env.PORT || 8080;
 /* SMTP for "Send now from MGL server" (Office 365: smtp.office365.com:587, Gmail Workspace: smtp.gmail.com:587). SMTP_HOST=json = test mode (no real send). */
@@ -23,15 +26,19 @@ const mailer = !process.env.SMTP_HOST ? null : process.env.SMTP_HOST === 'json' 
       auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined });
 
 /* ---------------- migrate ---------------- */
-async function migrate() {
-  const dir = path.join(__dirname, 'sql');
-  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) {
-    console.log('applying', f);
-    await pool.query(fs.readFileSync(path.join(dir, f), 'utf8'));
-  }
-  console.log('migration complete');
+async function migrate(onlyIfChanged) {
+  const dir = path.join(__dirname, 'sql'), files = fs.readdirSync(dir).filter(f => f.endsWith('.sql')).sort();
+  const sql = files.map(f => fs.readFileSync(path.join(dir, f), 'utf8')), hash = require('crypto').createHash('sha256').update(sql.join('\n')).digest('hex');
+  const c = await pool.connect();
+  try {
+    await c.query('SELECT pg_advisory_lock(7342001)');            // one migration at a time (several servers may start together)
+    if (onlyIfChanged) { const r = await c.query("SELECT value->>'hash' AS h FROM mgl.app_setting WHERE key = 'schema_hash'").catch(() => ({ rows: [] })); if (r.rows[0]?.h === hash) return false; }
+    for (const [k, f] of files.entries()) { console.log('applying', f); await c.query(sql[k]); }
+    await c.query(`INSERT INTO mgl.app_setting (key, value) VALUES ('schema_hash', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify({ hash, at: new Date().toISOString() })]);
+    console.log('migration complete'); return true;
+  } finally { await c.query('SELECT pg_advisory_unlock(7342001)').catch(() => {}); c.release(); }
 }
-if (process.argv.includes('--migrate')) { migrate().then(() => pool.end()).catch(e => { console.error(e); process.exit(1); }); return; }
+if (process.argv.includes('--migrate')) { migrate(false).then(() => pool.end()).catch(e => { console.error(e); process.exit(1); }); return; }
 if (process.argv.includes('--create-admin')) {   // node server.js --create-admin you@miamigloballines.com "Your Name" 'Str0ng-Passw0rd'
   const [email, name, pw] = process.argv.slice(process.argv.indexOf('--create-admin') + 1);
   const A = require('./auth'); A.setup(express(), pool, { mailer: null, publicDir: path.join(__dirname, 'public') });
@@ -896,9 +903,14 @@ app.post('/api/ai', wrap(async (req, res) => {
   res.json({ text });
 }));
 
-(async () => {
-  if (!(await require('./auth').checkDbRole(pool))) { console.error('Database role mgl_rls is missing or not granted to the API user — run `npm run migrate` (needs CREATEROLE) or ask the DBA:  CREATE ROLE mgl_rls NOLOGIN; GRANT mgl_rls TO <api user>;'); process.exit(1); }
+/* start-up: (optional) migrate, check the security role, first admin, (optional) demo data — once per process */
+let READY = null;
+app.ready = () => READY || (READY = (async () => {
+  if (process.env.AUTO_MIGRATE === '1') await migrate(true);
+  if (!(await require('./auth').checkDbRole(pool))) throw new Error('Database role mgl_rls is missing or not granted to the API user — run `npm run migrate` (needs CREATEROLE) or ask the DBA:  CREATE ROLE mgl_rls NOLOGIN; GRANT mgl_rls TO <api user>;');
   const made = await require('./auth').ensureAdmin(pool, process.env.ADMIN_EMAIL, process.env.ADMIN_NAME, process.env.ADMIN_PASSWORD).catch(e => { console.error(e.message); return null; });
   if (made) console.log('Created first Management user ' + made + ' — remove ADMIN_PASSWORD from .env now');
-  app.listen(PORT, () => console.log(`MGL Operations on http://localhost:${PORT}  (sign in at /login.html · portal / · Quotation /quotation.html , Booking at /booking.html , CRM at /crm.html , Dock Receipt at /doc-receipt.html , Dashboard at /dashboard.html , Documentation at /documentation.html , Invoice at /invoice.html , API at /api)`));
-})();
+  if (process.env.DEMO_SEED === '1') await require('./demo-seed').seed(app, pool).catch(e => console.error('Demo data:', e.message));
+})().catch(e => { READY = null; throw e; }));
+module.exports = app;
+if (require.main === module) app.ready().then(() => { app.listen(PORT, () => console.log(`MGL Operations on http://localhost:${PORT}  (sign in at /login.html · portal / · Quotation /quotation.html , Booking at /booking.html , CRM at /crm.html , Dock Receipt at /doc-receipt.html , Dashboard at /dashboard.html , Documentation at /documentation.html , Invoice at /invoice.html , API at /api)`)); }).catch(e => { console.error(e.message); process.exit(1); });

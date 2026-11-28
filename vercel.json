@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install --omit=dev",
+  "buildCommand": "mkdir -p vercel-static && echo ok > vercel-static/health.txt",
+  "outputDirectory": "vercel-static",
+  "functions": {
+    "api/index.js": { "includeFiles": "server/{public,sql}/**", "maxDuration": 60, "memory": 1024 }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+}
