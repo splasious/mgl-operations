@@ -1,0 +1,363 @@
+# MGL Freight Quotation, Booking, CRM, Dock Receipt, Documentation (B/L) & Management Dashboard — PostgreSQL backend
+
+This folder holds the server side of the **Freight Quotation module**. The page (`public/index.html`) works on its own in "Browser only" mode. Point it at this API and every quotation is saved in PostgreSQL, shared by all users.
+
+```
+backend/
+├── server.js                         Express API (Node 18+)
+├── sql/001_mgl_quotation_schema.sql  Quotation schema + master job register (safe to re-run)
+├── sql/002_mgl_booking_schema.sql    Booking module schema (safe to re-run)
+├── sql/003_mgl_crm_schema.sql        CRM module schema (safe to re-run)
+├── sql/004_mgl_dock_receipt_schema.sql  Dock Receipt module schema (safe to re-run)
+├── sql/005_mgl_mis_schema.sql        Dashboard / management reports schema (safe to re-run)
+├── sql/006_mgl_documentation_schema.sql  Master & House B/L schema (safe to re-run)
+├── public/index.html                 Freight Quotation module (served at /)
+├── public/booking.html               Booking module (served at /booking.html)
+├── public/crm.html                   CRM module (served at /crm.html)
+├── public/doc-receipt.html           Documentation / Dock Receipt module (served at /doc-receipt.html)
+├── public/dashboard.html             Dashboard + Management Report System (served at /dashboard.html)
+├── public/documentation.html         Documentation — Master B/L SI + MGL House B/L (served at /documentation.html)
+├── .env.example                      Configuration template
+└── package.json
+```
+
+## 1. Install (about 10 minutes)
+
+1. **Database.** Use PostgreSQL 15 or newer (tested on 16), on your own server or a managed service (Azure, AWS RDS, Supabase). Create the database and the API's login user:
+   ```sql
+   CREATE DATABASE mgl;
+   CREATE USER mgl_api WITH PASSWORD 'strong-password' CREATEROLE;   -- CREATEROLE lets the migration create the security role
+   GRANT ALL ON DATABASE mgl TO mgl_api;
+   ```
+   If your provider does not allow CREATEROLE, ask the DBA to run `CREATE ROLE mgl_rls NOLOGIN; GRANT mgl_rls TO mgl_api;` once.
+2. **API.**
+   ```bash
+   npm install
+   cp .env.example .env        # set DATABASE_URL, SMTP (Microsoft 365) and the first admin
+   npm run migrate             # creates schema "mgl" and the security rules
+   node server.js --create-admin owner@miamigloballines.com "Owner Name" 'Str0ng-Passw0rd'
+   npm start                   # http://localhost:8080
+   ```
+3. **Sign in.** Open `https://<server>/`, sign in as the Management user, then go to **Users & teams**: add the teams, each Team Director and the employees (their Microsoft 365 email is their login). Each person gets a temporary password and chooses their own at first sign-in.
+4. **Old records.** Records saved before sign-in existed have no owner and only Management can see them. In **Users & teams → Records without an owner**, assign each group to its person.
+
+Put HTTPS in front of the API (nginx, Caddy, IIS, or your cloud's load balancer) and set `COOKIE_SECURE=1` and `TRUST_PROXY=true`.
+
+## 1a. Sign-in and access by hierarchy
+
+| Role | Sees and edits | Extra rights |
+|---|---|---|
+| Employee | Only their own jobs | — |
+| Team Director | Their own jobs and every job of their team members | Reassign jobs within the team, delete CRM companies, edit the carrier list |
+| Management (New Jersey) | Every team and every record | Users and teams, hand-over of jobs, company settings, targets, QuickBooks connection, sign-in log |
+
+- **Ownership.** A job (MGL Ref) belongs to the person who created it and to their team. Everything under that MGL Ref follows the job: quotation, booking, dock receipt, B/L and invoices. So a Team Director who prepares the B/L or invoice for an employee's job keeps it in that employee's file.
+- **Shared data.** The CRM (customers and vendors), carrier list and invoice billing contacts are shared by everyone.
+- **Cost and margin.** Visible to anyone who can see the job, so employees see buy rates and profit on their own jobs.
+- **Team changes.** When someone moves team, their past jobs stay with the old team. **Users & teams → Hand over or move jobs** moves them if needed, and also hands over a leaver's jobs.
+- **Enforced in the database.** Every signed-in request runs in PostgreSQL as role `mgl_rls`, with the user, role and team set. Row-level security policies (`sql/008`) filter every table and view. So the rule holds in every module, report and export, even if a route forgets to filter.
+- **Sessions and passwords.**
+  - Passwords are hashed with scrypt.
+  - Sessions use an HttpOnly cookie; only a hash of the token is stored.
+  - Sessions expire after 2 hours idle and 12 hours at most (`SESSION_IDLE_MIN`, `SESSION_MAX_HOURS`).
+  - 5 wrong passwords lock the account for 15 minutes.
+  - Cross-site requests are refused.
+  - Forgot-password emails a 1-hour link through SMTP (Microsoft 365: `smtp.office365.com:587`).
+- **Same PC, different person.** When another person signs in on a shared computer, the previous person's cached records are removed from the browser.
+
+| Route | Purpose |
+|---|---|
+| `POST /api/auth/login`, `/logout`, `/forgot`, `/reset` | Sign-in, sign-out, password reset |
+| `GET /api/auth/me`, `POST /api/auth/password`, `/logout-all` | Current user, change password, sign out everywhere |
+| `GET /api/portal/summary`, `/api/portal/people` | Home KPIs and team table, each for the caller's scope |
+| `POST /api/jobs/:ref/owner` | Reassign a job and its linked records (Team Director within the team, Management anywhere) |
+| `/api/admin/users`, `/teams`, `/unassigned`, `/assign`, `/transfer`, `/logins` | Management only |
+
+## 2. How MGL Ref numbering works
+
+- `mgl.next_mgl_ref(prefix, digits, reset_yearly)` issues numbers such as **MGL-2611-00001**. It uses a row-locked counter, so two users can never get the same number.
+- In PostgreSQL mode the page **only** gets new refs from the server. If the server is unreachable, it refuses to create a quotation rather than risk a duplicate. Edits to existing quotations made while offline are queued in the browser and sync automatically.
+- `mgl.job` is the **master register**, with one row per MGL Ref. Booking, Documentation, Doc Receipt and Invoicing should each get their own tables with `mgl_ref REFERENCES mgl.job(mgl_ref)`. The dashboard then joins everything on that one key; extend the starter view `mgl.v_job_pipeline` as modules are added.
+- When a quotation is handed off to Booking, `mgl.job.stage` moves from `QUOTATION` to `BOOKING`.
+
+## 3. What is stored
+
+| Table | Contents |
+|---|---|
+| `mgl.job` | MGL Ref, mode, client, origin/destination, stage, sales person |
+| `mgl.client` | Client master (unique by company name), QuickBooks customer ID |
+| `mgl.quotation` | One row per revision (Q1, Q2…). `is_current` marks the live one. Normalised columns for reporting, plus `payload` JSONB for the full page record |
+| `mgl.quotation_charge` | Every charge line: section, code, basis, qty, currency, buy/sell, amounts |
+| `mgl.quotation_equipment`, `mgl.quotation_term` | Equipment lines and terms |
+| `mgl.charge_code` | Charge code master (add `qb_item` to map to QuickBooks) |
+| `mgl.audit_log` | Who created/saved/posted what, and when |
+| `mgl.app_setting` | Company-wide page settings and the rotated QuickBooks token |
+
+Reporting views: `mgl.v_quotation_register` (one row per quotation), `mgl.v_lane_rates` (rate history by lane) and `mgl.v_job_pipeline` (dashboard starter).
+
+**Two users editing the same quotation.** Saves use optimistic locking (`version`). The second person gets a "Changed by someone else" prompt and can either load the server version or keep their own.
+
+## 4. API
+
+All routes need a signed-in session (cookie from `/api/auth/login`). The signed-in user's email is recorded in the audit trail.
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/health` | Connectivity check |
+| POST | `/api/mgl-refs` | Issue a new MGL Ref `{prefix, digits, resetYearly, mode}` → `{ref}` |
+| GET | `/api/quotations` | All current quotations (`?since=ISO-time` for changes only) |
+| GET | `/api/quotations/:ref` | One quotation |
+| PUT | `/api/quotations/:ref` | Save `{record, calc, version, force}`; returns 409 on conflict |
+| GET | `/api/register` | `v_quotation_register` rows for BI/Excel |
+| GET/PUT | `/api/settings` | Company-wide page settings (secrets are stripped) |
+| POST | `/api/email` | Email the quotation PDF `{mglRef, to[], cc[], subject, text, filename, pdfBase64}` |
+| POST | `/api/qbo` | QuickBooks: `{action:'ping'}` or `{action:'createEstimate', mglRef, payload}` |
+| POST | `/api/ai` | AI assistant tasks: `extract_inquiry`, `draft_quote_email`, `ask`, `ping` |
+
+## 5. Email quotations with the PDF attached (optional)
+
+The page always creates the PDF itself. The **Email quotation (PDF)** window offers these ways to send it:
+
+| Option | Needs |
+|---|---|
+| **Send now from MGL server.** Sends immediately and logs `EMAIL_SENT` in `mgl.audit_log` | `SMTP_*` set in `.env` (Office 365: `smtp.office365.com:587`; Google Workspace: `smtp.gmail.com:587` with an app password) |
+| **Open in Outlook with PDF attached.** Downloads an `.eml` draft | Outlook desktop or Apple Mail |
+| **Share…** Uses the phone / Windows share sheet | A supported browser (option only appears where available) |
+| **Gmail / web mail.** Downloads the PDF and opens a pre-filled email | Nothing; the user drags the PDF in |
+
+`SMTP_BCC` keeps an archive copy of every quotation sent. `SMTP_HOST=json` is a test mode that "sends" without delivering anything.
+
+## 6. QuickBooks Online (optional)
+
+1. Create an app at developer.intuit.com with the Accounting scope, and get its Client ID and Secret.
+2. In the Intuit app, add the redirect URI `https://<your server>/api/qbo/callback`.
+3. Set `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`, `QBO_REDIRECT_URI` and `QBO_ENV` in `.env`, then restart.
+4. In the Invoice module, open **Settings → QuickBooks → Connect to QuickBooks** and sign in to the MGL company once. The server stores the realm (company ID) and refresh token in `mgl.app_setting`. The older `QBO_REALM_ID` / `QBO_REFRESH_TOKEN` env values still work as a fallback.
+5. Customers and items are matched by name:
+   - Customer DisplayName = the bill-to company. New customers are created automatically when an invoice is posted.
+   - Item Name = your charge-code mapping in Settings. Unmapped charges use the default item.
+
+Intuit rotates refresh tokens. The server saves the newest one in `mgl.app_setting` automatically.
+
+> The QuickBooks and AI routes are written against Intuit's and Anthropic's published APIs but have **not been run against live accounts**. Test them in the QuickBooks **sandbox** first.
+
+## 7. AI assistant (optional)
+
+Set `ANTHROPIC_API_KEY` (and optionally `AI_MODEL`) in `.env`. The key stays on the server. The page's built-in assistant works without it; the key adds free-form questions, AI-written cover emails and better inquiry reading.
+
+## 8. Booking module
+
+- **One MGL Ref per job.** "Hand off to Booking module" on an accepted quotation opens `booking.html` with the same MGL Ref. Bookings created directly get a new ref from the same `mgl.next_mgl_ref()` sequence.
+- **IATA.** Set the MGL IATA agent code once (Booking → Settings). It is included on every booking request (switchable per booking), together with CASS, FMC OTI and SCAC if entered. Air bookings warn when it's missing.
+- **Carrier connections** (stored in `mgl.carrier`) set each carrier's channel:
+
+| Channel | What happens |
+|---|---|
+| Email (mail app) | Pre-filled email opens in the user's mail program |
+| Email via MGL server | `POST /api/bookings/:ref/email` sends via SMTP and logs to `mgl.booking_message` |
+| Carrier API (DCSA Booking 2.0) | The page builds a DCSA Booking 2.0 message; `POST /api/bookings/:ref/submit` forwards it to `CARRIER_API_<ID>_URL` with `CARRIER_API_<ID>_TOKEN`. Until those are set it answers 501 and logs `NOT_CONFIGURED` |
+| INTTRA / e2open | Same gateway using `INTTRA_API_URL` / `INTTRA_API_TOKEN` (needs an INTTRA-format adapter) |
+| Portal / IATA ONE Record / air marketplaces | Placeholders. Sending falls back to email until an adapter is added |
+
+  The DCSA mapping is a draft. Confirm the ISO equipment codes, location codes and party codes with each carrier during onboarding.
+- **Replies.** Each carrier's status (Sent, Confirmed, Declined, Rolled), booking number, vessel, ETD and rate go to `mgl.booking_request`. The views `mgl.v_booking_register` and `mgl.v_carrier_scorecard` (confirmation % and average reply hours) feed the register. `mgl.v_job_pipeline` now shows quotation and booking status side by side for the dashboard.
+- **AI.** Built-in tools run in the browser: reading shipper instructions, suggesting carriers from history, booking checks (IATA, DG, reefer, US AES/ISF, RoRo title, cut-offs) and register insights. With `ANTHROPIC_API_KEY` set, `/api/ai` also handles `extract_booking`, `draft_booking_email`, `booking_insights`, `ask_bookings` and `ask_booking`.
+
+Booking API routes: `GET/PUT /api/bookings[/:ref]`, `GET /api/booking-register`, `GET/PUT /api/carriers`, `POST /api/bookings/:ref/email`, `POST /api/bookings/:ref/submit`.
+
+## 9. CRM module
+
+- **Company types (17):** Customer/Shipper/Consignee, Ocean carrier, NVOCC, Airline/GSA, Overseas agent, Customs broker, Trucker/Drayage, Rail, Warehouse/CFS/3PL, Marine insurance, Surveyor, Packing/Fumigation, Chassis/Equipment, Port/Terminal, Courier, Heavy-lift/OOG, Other. A company can have several types.
+- **Type-specific fields:** SCAC, IATA/CASS, FMC OTI, USDOT/MC, customs licence and CBP filer code, bonded no., TSA IAC, ISPM-15, C-TPAT/AEO, hazmat, temperature control, equipment, fleet, warehouse area, insurance cover and expiry, contract expiry, W-9, network membership.
+- **Minimum compliance rules** (used by alerts and AI checks):
+
+| Type | Required fields |
+|---|---|
+| Carrier | SCAC |
+| NVOCC | FMC + SCAC |
+| Airline | IATA |
+| Broker | licence + filer code |
+| Trucker | USDOT + MC + insurance expiry |
+| Warehouse, Heavy-lift, Chassis | insurance expiry |
+
+  Edit `REQUIRED` in the page to change them.
+- **Import:** upload `.csv` or `.xlsx`. Old `.xls` must be saved as `.xlsx` first. The import:
+  - auto-detects the header row and matches columns (built-in synonyms, or AI via `crm_map_columns`);
+  - validates the data and finds duplicates on name, tax ID, SCAC, USDOT or FMC, then updates, skips or creates;
+  - merges duplicates found within the same file;
+  - logs every batch to `mgl.crm_import_batch`.
+
+  Excel templates per vendor type (with a field guide) download from the Import screen.
+- **Tables:**
+
+| Table | Contents |
+|---|---|
+| `mgl.crm_org` | One row per company: normalised columns plus `payload` JSONB |
+| `mgl.crm_contact` | People at each company |
+| `mgl.crm_activity` | Notes, calls, emails, meetings, tasks |
+| `mgl.crm_import_batch` | Every CSV / Excel import (who, when, counts, errors) |
+
+  Codes `ORG-000001…` come from `mgl.crm_org_code_seq`.
+- **Views:**
+
+| View | Shows |
+|---|---|
+| `mgl.v_crm_directory` | Company directory with main contact and last activity |
+| `mgl.v_crm_compliance` | Insurance and contract expiry with days left |
+| `mgl.v_crm_type_summary` | Companies per type, and how many are active |
+| `mgl.v_crm_customer_jobs` | Links each CRM customer to its quotations and bookings by MGL Ref (for the combined dashboard) |
+
+- **API:** `GET /api/crm/orgs`, `POST /api/crm/orgs/bulk` (up to 500 per call, with optimistic locking), `DELETE /api/crm/orgs/:id`, `POST /api/crm/import-batches`, `GET /api/crm/compliance?days=60`.
+- **AI tasks** (with `ANTHROPIC_API_KEY`): `crm_map_columns`, `crm_extract_contact`, `crm_search`, `crm_summary`, `crm_draft_email`, `crm_insights`, `crm_ask`. Without a key, the built-in tools still work: column matching, duplicate and compliance checks, clean-up, business-card reader, vendor search and insights.
+- **Large lists:** in browser-only mode a browser holds a few thousand companies. Use PostgreSQL mode for bigger vendor databases.
+
+## 10. Documentation / Dock Receipt module
+
+`public/doc-receipt.html` is the Documentation Receipt module, served at `/doc-receipt.html`. It produces Vehicle, RoRo and Container dock receipts on the original MGL templates.
+
+**Storage:** in Settings, choose **PostgreSQL server**, enter the API URL and key. Schema `sql/004_mgl_dock_receipt_schema.sql` (run `npm run migrate`) adds:
+
+| Object | Purpose |
+|---|---|
+| `mgl.dock_receipt` | one row per receipt: key columns for reporting plus the full form (`payload` JSONB), with optimistic locking (`version`) |
+| `mgl.dock_receipt_item` | each vehicle (VIN, year, title, fuel) or container (number, seal, size, weights) |
+| `mgl.dock_receipt_event` | status history (Draft → Issued → Received at warehouse → Delivered to terminal / Cancelled) |
+| `mgl.v_dock_receipt_register` | register for reports |
+| `mgl.v_dock_receipt_cutoffs` | open receipts with cut-offs in the next 7 days |
+| `mgl.v_job_pipeline` | now also shows `dr_no`, `dr_status`, `dr_port_cutoff`, `dr_units` per MGL Ref |
+
+**Numbering and job link:** DR numbers `MGL-DR-000001…` come from `mgl.dock_receipt_no_seq`, so they are unique across users. A receipt with an MGL Ref moves the job (`mgl.job`) to stage `DOC_RECEIPT`.
+
+**API:**
+
+| Route | Purpose |
+|---|---|
+| `GET /api/dr` | all receipts |
+| `POST /api/dr/bulk` | save `{records, versions, force}`; returns `dr_no` / `version`, or a conflict |
+| `DELETE /api/dr/:id` | delete a receipt |
+| `GET /api/dr-register` | register view |
+| `GET /api/dr-cutoffs` | cut-off view |
+| `GET /api/dr/:id/events` | status history |
+| `POST /api/dr/:id/email` | sends PDF / Word / Excel attachments over SMTP (max 3 files, 12 MB) |
+
+**AI tasks on `/api/ai`:**
+
+- `dr_extract`: reads booking confirmations and VIN lists.
+- `dr_review`: supervisor-style check of a receipt.
+- `dr_ask`: answers questions about receipts.
+- `dr_insights`: management summary.
+
+**Exports:** PDF, Word and Excel are generated in the browser, so no server is needed:
+
+- **Excel** fills the original template workbook, keeping its formulas.
+- **PDF** and **Word** reproduce the same form one-to-one.
+
+## 11. Dashboard + Management Report System
+
+`public/dashboard.html`, served at `/dashboard.html`, reads every module **read-only** and links them by MGL Ref.
+
+**Setup.** In Settings, set *Source = PostgreSQL server*, the API URL and the key. Run `npm run migrate` to apply `sql/005_mgl_mis_schema.sql`.
+
+**Database objects**
+
+| Object | Purpose |
+|---|---|
+| `mgl.mis_report` | Saved custom reports, shared with the team; `pinned` puts a report on My dashboard |
+| `mgl.mis_target` | Monthly targets: revenue, gp, margin, win_rate, bookings, teu, receipts, new_customers |
+| `mgl.v_mis_job_360` | One row per MGL Ref across quotation, booking and dock receipt |
+| `mgl.v_mis_monthly` | 24-month KPI roll-up, ready for Power BI, Excel or Metabase |
+
+**API**
+
+| Route | Purpose |
+|---|---|
+| `GET /api/mis/data` | One call returning quotes, bookings, carrier requests, scorecard, dock receipts, CRM companies, activities, jobs, compliance, targets and the monthly view |
+| `GET/PUT/DELETE /api/mis/reports[/:id]` | Saved reports |
+| `PUT /api/mis/targets` | Body `{items:[{period:"2026-11", metric:"revenue", value:150000}]}` |
+| `POST /api/mis/email` | Emails PDF / Excel / CSV attachments (max 3 files, 15 MB) |
+| `/api/ai` tasks `mis_insights`, `mis_ask`, `mis_build_report` | Management commentary, Q&A, plain-English → report spec |
+
+**Revenue definition.** Revenue = accepted quotations (sell, USD) by quote date. When the Invoicing / QuickBooks module is added, point the revenue measure to invoiced actuals.
+
+## 12. Documentation — Master B/L (SI) + MGL House B/L
+
+`public/documentation.html` is served at `/documentation.html`. Each shipment is entered once and produces two documents:
+
+- **Master B/L shipping instruction** for the carrier, in INTTRA "Create Shipping Instruction" field order. Export it as PDF, Word or Excel, email it to the carrier, or key it into INTTRA with the copy assistant.
+- **MGL House B/L** on the exact MGL layout (632 × 842 pt, Calibri-metric Carlito font embedded). Export it as PDF, Word or Excel.
+  - It can be printed as Draft, an Original set or a non-negotiable Copy, with a Telex or Express release stamp.
+  - The logo is off by default because MGL paper is preprinted. A printer offset (mm) can be set in Settings.
+
+**Schema.** `sql/006_mgl_documentation_schema.sql` (apply with `npm run migrate`) adds:
+
+| Object | Contents |
+|---|---|
+| `mgl.bl_file` | Key columns plus the full record in `payload` (jsonb), with optimistic locking via `version` |
+| `mgl.bl_container` | Container lines |
+| `mgl.bl_event` | Status history: Draft → SI submitted → MBL draft received → MBL approved → HBL draft sent → HBL approved → Released |
+| `mgl.v_bl_register` | Register view |
+
+`mgl.v_job_pipeline` now also shows `hbl_no`, `mbl_no`, `bl_status` and `bl_released_at`. Saving a file with an MGL Ref moves the job to stage `DOCUMENTATION`.
+
+**API**
+
+| Route | Purpose |
+|---|---|
+| `GET /api/bl` | List files |
+| `POST /api/bl/bulk` | Save files: `{records, versions, force}` |
+| `DELETE /api/bl/:id` | Delete a file |
+| `GET /api/bl-register` | Register view |
+| `GET /api/bl/:id/events` | Status history |
+| `POST /api/bl/:id/email` | Email up to 3 PDF / Word / Excel attachments |
+| `POST /api/bl/:id/inttra` | INTTRA SI submission. Returns 501 until `INTTRA_API_URL`, `INTTRA_API_TOKEN` and optionally `INTTRA_COMPANY_ID` are set |
+
+AI tasks on `/api/ai`: `bl_extract`, `bl_review`, `bl_compare` (carrier MBL draft vs our SI), `bl_describe` and `bl_ask`.
+
+## 13. Invoice module — QuickBooks, 12 email IDs, breakup / lumpsum
+
+`public/invoice.html` is served at `/invoice.html`. An invoice is built in one click from an accepted Freight Quotation:
+- Sell rates, quantities (auto from basis) and costs come from the quotation, with FX conversion.
+- Booking no., B/L no., containers, vessel and consignee come from the Booking, Dock Receipt and Documentation modules, linked by MGL Ref.
+
+**Display control.** Each invoice is shown to the customer in one of three ways:
+- **Breakup**: every charge, with optional qty and rate columns.
+- **Grouped**: Origin, Freight and Destination totals.
+- **Lumpsum**: one all-in line with editable text.
+
+The internal lines never change, so margin checks and QuickBooks always see the full breakup. Settings can switch QuickBooks posting to "same as customer view".
+
+**Sending**
+- Up to 12 email IDs per invoice, each set as To, Cc or Bcc and ticked on or off. They can be saved as the customer's default.
+- Email goes through the server's SMTP with the PDF plus up to 5 extra attachments. Without a server, an `.eml` file is created instead.
+- **PDF** downloads the invoice for WhatsApp, a portal or any manual attachment. **Share text** copies a summary.
+
+**Schema.** `sql/007_mgl_invoice_schema.sql` adds:
+
+| Object | Contents |
+|---|---|
+| `mgl.invoice` | Key columns plus the full record in `payload`, with optimistic locking via `version` |
+| `mgl.invoice_line` | Charge lines (internal breakup, with cost) |
+| `mgl.invoice_payment` | Payments received |
+| `mgl.invoice_event` | Status history |
+| `mgl.invoice_customer` | Billing contacts; the check constraint allows at most 12 emails |
+| `mgl.v_invoice_register` | Register with effective status (Overdue) and margin |
+| `mgl.v_ar_aging` | Aging buckets by customer |
+
+`mgl.v_job_pipeline` now also shows `inv_nos`, `invoiced`, `inv_balance` and `inv_status`. Saving an invoice moves the job to `INVOICING`; the job moves to `CLOSED` when all of its invoices are paid.
+
+**API**
+
+| Route | Purpose |
+|---|---|
+| `GET /api/invoices`, `POST /api/invoices/bulk`, `DELETE /api/invoices/:id` | Invoices. Only drafts can be deleted |
+| `GET /api/invoice-register`, `GET /api/ar-aging`, `GET /api/invoices/:id/events` | Reports |
+| `GET` / `PUT /api/invoice-customers` | Billing contacts |
+| `POST /api/invoices/:id/email` | Email: To/Cc/Bcc, PDF / Word / Excel / PNG / JPG, up to 6 files |
+| `GET /api/qbo/connect`, `GET /api/qbo/callback` | QuickBooks OAuth |
+| `POST /api/qbo` | QuickBooks actions: `ping`, `createInvoice`, `updateInvoice`, `getInvoice` (balance, payments and Pay-now link), `sendInvoice`, and `createEstimate` (quotation module). `entity: creditmemo` handles credit notes |
+
+AI tasks on `/api/ai`: `inv_review`, `inv_reminder` (friendly, firm or final tone, using payment history) and `inv_ask`.
+
+## 14. Backups
+
+Run `pg_dump -Fc mgl > mgl_$(date +%F).dump` nightly. The page's **Backup (.json)** button is a convenience, not a replacement.

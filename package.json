@@ -1,0 +1,15 @@
+{
+  "name": "mgl-operations",
+  "private": true,
+  "description": "Miami Global Lines operations platform — Quotation, Booking, CRM, Dock Receipt, Documentation, Invoicing, Dashboard",
+  "scripts": {
+    "build": "python3 build.py",
+    "start": "cd server && npm start",
+    "migrate": "cd server && npm run migrate"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.3",
+    "jspdf": "2.5.2",
+    "jspdf-autotable": "^3.8.4"
+  }
+}

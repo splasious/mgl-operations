@@ -1,0 +1,356 @@
+/* =====================================================================
+ * MGL login, sessions, hierarchy security (Employee → Team Director → Management), admin & portal API
+ * ---------------------------------------------------------------------
+ * - Passwords: scrypt (Node crypto), never stored or logged in clear text.
+ * - Sessions: random 256-bit token in an HttpOnly SameSite cookie; only its SHA-256 is stored.
+ * - Every signed-in request runs inside PostgreSQL as role mgl_rls with mgl.uid / mgl.role / mgl.team set,
+ *   so row-level security (sql/008) decides what each person can read or change — in every module.
+ * ===================================================================== */
+'use strict';
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { AsyncLocalStorage } = require('async_hooks');
+const ALS = new AsyncLocalStorage();
+
+const COOKIE = 'mgl_sid';
+const IDLE_MIN = +process.env.SESSION_IDLE_MIN || 120;      // sign out after 2 h idle
+const MAX_HOURS = +process.env.SESSION_MAX_HOURS || 12;     // and after 12 h in any case
+const LOCK_AFTER = 5, LOCK_MIN = 15;
+const ROLES = ['employee', 'director', 'management'];
+const ROLE_LABEL = { employee: 'Employee', director: 'Team Director', management: 'Management' };
+const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/;
+
+/* ---------- run every query as the signed-in user ---------- */
+function patchPool(pool) {
+  const rawConnect = pool.connect.bind(pool);
+  pool.connect = async (...a) => {
+    if (a.length) return rawConnect(...a);
+    const c = await rawConnect(), u = ALS.getStore();
+    try {
+      await c.query("SELECT set_config('mgl.uid',$1,false), set_config('mgl.role',$2,false), set_config('mgl.team',$3,false), set_config('mgl.email',$4,false), set_config('role',$5,false)",
+        [u ? String(u.id) : '', u ? u.role : '', u && u.team_id ? String(u.team_id) : '', u ? u.email : '', u ? 'mgl_rls' : 'none']);
+    } catch (e) { c.release(true); throw e; }
+    return c;
+  };
+  pool.query = async (text, params) => { const c = await pool.connect(); try { return await c.query(text, params); } finally { c.release(); } };
+  pool.sys = (text, params) => ALS.exit(() => pool.query(text, params));    // auth tables, outside any user context
+  return pool;
+}
+
+/* ---------- passwords & tokens ---------- */
+const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 64, { N: 16384, r: 8, p: 1 }, (e, k) => e ? no(e) : ok(k)));
+async function hashPw(pw) { const salt = crypto.randomBytes(16); return `scrypt$${salt.toString('hex')}$${(await scrypt(pw, salt)).toString('hex')}`; }
+async function checkPw(pw, stored) {
+  const [alg, salt, hex] = String(stored || '').split('$'); if (alg !== 'scrypt' || !salt || !hex) { await scrypt('x', 'pad'); return false; }
+  const k = await scrypt(String(pw), Buffer.from(salt, 'hex')), h = Buffer.from(hex, 'hex');
+  return h.length === k.length && crypto.timingSafeEqual(h, k);
+}
+const pwProblem = pw => { pw = String(pw || ''); if (pw.length < 10) return 'Password must be at least 10 characters'; if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Password must contain letters and numbers'; if (pw.length > 200) return 'Password is too long'; return null; };
+const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+const tempPassword = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; let s = ''; const b = crypto.randomBytes(14); for (const x of b) s += A[x % A.length]; return s.slice(0, 4) + '-' + s.slice(4, 8) + '-' + s.slice(8, 12) + '7'; };
+const cookies = req => Object.fromEntries(String(req.headers.cookie || '').split(';').map(s => s.trim().split('=')).filter(p => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
+const ipOf = req => String(req.ip || req.socket?.remoteAddress || '').slice(0, 60);
+
+/* ---------- main setup ---------- */
+function setup(app, pool, { mailer, publicDir }) {
+  patchPool(pool);
+  const secure = req => req.secure || process.env.COOKIE_SECURE === '1';
+  const setCookie = (req, res, token, maxAgeSec) => res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure(req) ? '; Secure' : ''}`);
+  const clearCookie = (req, res) => res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure(req) ? '; Secure' : ''}`);
+
+  async function sessionUser(req) {
+    const tok = cookies(req)[COOKIE]; if (!tok || tok.length > 100) return null;
+    const r = await pool.sys(`SELECT s.token_hash, s.last_seen, u.id, u.email, u.name, u.role, u.team_id, u.title, u.must_change, t.name AS team
+      FROM mgl.app_session s JOIN mgl.app_user u ON u.id = s.user_id LEFT JOIN mgl.team t ON t.id = u.team_id
+      WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen > now() - make_interval(mins => $2) AND u.active`, [sha(tok), IDLE_MIN]);
+    const u = r.rows[0]; if (!u) return null;
+    if (Date.now() - new Date(u.last_seen) > 60000) pool.sys('UPDATE mgl.app_session SET last_seen = now() WHERE token_hash = $1', [u.token_hash]).catch(() => {});
+    delete u.token_hash; delete u.last_seen; return u;
+  }
+  const meJson = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_label: ROLE_LABEL[u.role], team_id: u.team_id, team: u.team || null, title: u.title || '', must_change: !!u.must_change });
+
+  /* ---- auth routes (no session needed) ---- */
+  const tries = new Map();   // per-IP throttle
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const ip = ipOf(req), t = tries.get(ip) || { n: 0, at: Date.now() }; if (Date.now() - t.at > 15 * 60000) { t.n = 0; t.at = Date.now(); }
+      if (t.n >= 30) return res.status(429).json({ error: 'Too many sign-in attempts from this network — wait 15 minutes' });
+      const email = String(req.body?.email || '').trim().toLowerCase(), pw = String(req.body?.password || '');
+      const r = await pool.sys('SELECT * FROM mgl.app_user WHERE lower(email) = $1', [email]), u = r.rows[0];
+      const log = (ok, reason) => pool.sys('INSERT INTO mgl.login_log (email, user_id, ok, reason, ip) VALUES ($1,$2,$3,$4,$5)', [email.slice(0, 200), u?.id || null, ok, reason, ip]).catch(() => {});
+      if (u && u.locked_until && new Date(u.locked_until) > new Date()) { await log(false, 'locked'); return res.status(423).json({ error: `Account locked after ${LOCK_AFTER} wrong passwords — try again after ${new Date(u.locked_until).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: 'America/New_York' })} ET or ask Management to unlock it` }); }
+      const good = await checkPw(pw, u?.pass_hash);
+      if (!u || !good || !u.active) {
+        t.n++; tries.set(ip, t);
+        if (u && !good) await pool.sys(`UPDATE mgl.app_user SET failed_logins = failed_logins + 1, locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3) ELSE locked_until END WHERE id = $1`, [u.id, LOCK_AFTER, LOCK_MIN]);
+        await log(false, !u ? 'unknown email' : !good ? 'wrong password' : 'inactive');
+        return res.status(401).json({ error: 'Email or password is not correct' });
+      }
+      const token = crypto.randomBytes(32).toString('base64url');
+      await pool.sys(`INSERT INTO mgl.app_session (token_hash, user_id, expires_at, ip, user_agent) VALUES ($1,$2, now() + make_interval(hours => $3), $4, $5)`, [sha(token), u.id, MAX_HOURS, ip, String(req.get('user-agent') || '').slice(0, 300)]);
+      await pool.sys('UPDATE mgl.app_user SET failed_logins = 0, locked_until = NULL, last_login = now() WHERE id = $1', [u.id]);
+      await pool.sys('DELETE FROM mgl.app_session WHERE expires_at < now() OR last_seen < now() - interval \'7 days\'').catch(() => {});
+      await log(true, null); tries.delete(ip);
+      setCookie(req, res, token, MAX_HOURS * 3600);
+      const team = u.team_id ? (await pool.sys('SELECT name FROM mgl.team WHERE id = $1', [u.team_id])).rows[0]?.name : null;
+      res.json({ ok: true, me: meJson({ ...u, team }) });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Sign-in failed — please try again' }); }
+  });
+  app.post('/api/auth/logout', async (req, res) => {
+    const tok = cookies(req)[COOKIE]; if (tok) await pool.sys('DELETE FROM mgl.app_session WHERE token_hash = $1', [sha(tok)]).catch(() => {});
+    clearCookie(req, res); res.json({ ok: true });
+  });
+  app.post('/api/auth/forgot', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    try {
+      const u = (await pool.sys('SELECT id, name, email FROM mgl.app_user WHERE lower(email) = $1 AND active', [email])).rows[0];
+      if (u && mailer) {
+        const tok = crypto.randomBytes(32).toString('base64url');
+        await pool.sys(`INSERT INTO mgl.password_reset (token_hash, user_id, expires_at) VALUES ($1,$2, now() + interval '1 hour')`, [sha(tok), u.id]);
+        const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+        await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to: u.email, subject: 'MGL Operations — reset your password',
+          text: `Hello ${u.name},\n\nUse this link within 1 hour to set a new password:\n${base}/login.html?reset=${tok}\n\nIf you did not ask for this, ignore this email — your password stays the same.\n\nMiami Global Lines` });
+      }
+    } catch (e) { console.error(e); }
+    res.json({ ok: true, message: mailer ? 'If that email is registered, a reset link has been sent.' : 'Email is not set up on the server — ask Management to reset your password.' });
+  });
+  app.post('/api/auth/reset', async (req, res) => {
+    const { token, password } = req.body || {}, bad = pwProblem(password); if (bad) return res.status(400).json({ error: bad });
+    const r = await pool.sys('SELECT user_id FROM mgl.password_reset WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()', [sha(String(token || ''))]);
+    if (!r.rowCount) return res.status(400).json({ error: 'This reset link is invalid or has expired — request a new one' });
+    await pool.sys('UPDATE mgl.password_reset SET used_at = now() WHERE token_hash = $1', [sha(String(token))]);
+    await pool.sys('UPDATE mgl.app_user SET pass_hash = $2, must_change = false, failed_logins = 0, locked_until = NULL, updated_at = now() WHERE id = $1', [r.rows[0].user_id, await hashPw(password)]);
+    await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1', [r.rows[0].user_id]);
+    res.json({ ok: true });
+  });
+
+  /* ---- guard for everything else under /api ---- */
+  const OPEN = new Set(['/auth/login', '/auth/logout', '/auth/forgot', '/auth/reset', '/qbo/callback']);
+  const GUARDS = [   // company-level actions
+    ['PUT', /^\/settings$/, ['management'], 'Only Management can change company-wide settings'],
+    ['PUT', /^\/mis\/targets$/, ['management'], 'Only Management can set targets'],
+    ['PUT', /^\/carriers$/, ['director', 'management'], 'Only Team Directors and Management can edit the carrier list'],
+    ['DELETE', /^\/crm\/orgs\//, ['director', 'management'], 'Only Team Directors and Management can delete CRM companies'],
+    ['GET', /^\/qbo\/connect$/, ['management'], 'Only Management can connect QuickBooks'],
+    ['ALL', /^\/admin\//, ['management'], 'Management only']
+  ];
+  app.use('/api', async (req, res, next) => {
+    if (OPEN.has(req.path)) return next();
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {   // CSRF: cross-site requests are refused
+      const o = req.get('origin'); if (o) { try { if (new URL(o).host !== req.get('host')) return res.status(403).json({ error: 'Cross-site request refused' }); } catch (e) { return res.status(403).json({ error: 'Bad origin' }); } }
+    }
+    let u; try { u = await sessionUser(req); } catch (e) { console.error(e); return res.status(503).json({ error: 'Database unavailable' }); }
+    if (!u) return res.status(401).json({ error: 'Please sign in', login: '/login.html' });
+    if (u.must_change && !['/auth/me', '/auth/password'].includes(req.path)) return res.status(403).json({ error: 'Please change your temporary password first', change: '/portal.html#account' });
+    for (const [m, re, roles, msg] of GUARDS) if ((m === 'ALL' || m === req.method) && re.test(req.path) && !roles.includes(u.role)) return res.status(403).json({ error: msg });
+    req.auth = u; req.user = u.email;                        // req.user is what the modules record as actor
+    ALS.run(u, () => next());
+  });
+
+  /* ---- signed-in routes ---- */
+  app.get('/api/auth/me', (req, res) => res.json({ me: meJson(req.auth), idle_minutes: IDLE_MIN }));
+  app.post('/api/auth/password', async (req, res) => {
+    const { current, password } = req.body || {}, bad = pwProblem(password); if (bad) return res.status(400).json({ error: bad });
+    const u = (await pool.sys('SELECT pass_hash FROM mgl.app_user WHERE id = $1', [req.auth.id])).rows[0];
+    if (!(await checkPw(current, u?.pass_hash))) return res.status(400).json({ error: 'Current password is not correct' });
+    if (await checkPw(password, u.pass_hash)) return res.status(400).json({ error: 'Choose a new password, different from the current one' });
+    await pool.sys('UPDATE mgl.app_user SET pass_hash = $2, must_change = false, updated_at = now() WHERE id = $1', [req.auth.id, await hashPw(password)]);
+    const tok = cookies(req)[COOKIE]; await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1 AND token_hash <> $2', [req.auth.id, sha(tok || '')]);
+    res.json({ ok: true });
+  });
+  app.post('/api/auth/logout-all', async (req, res) => { await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1', [req.auth.id]); clearCookie(req, res); res.json({ ok: true }); });
+
+  /* people this user may see / assign to (scope follows the hierarchy) */
+  const scopeSql = (u, alias = 'u') => u.role === 'management' ? 'true' : u.role === 'director' ? `(${alias}.team_id = ${+u.team_id || 0} OR ${alias}.id = ${+u.id})` : `${alias}.id = ${+u.id}`;
+  app.get('/api/portal/summary', async (req, res, next) => {
+    try {
+      const q = (s, p) => pool.query(s, p).then(r => r.rows).catch(e => { console.error(e.message); return []; });
+      const [stages, quotes, invoices, bls, drs, bookings] = await Promise.all([
+        q(`SELECT stage, count(*)::int AS n FROM mgl.job GROUP BY stage`),
+        q(`SELECT count(*) FILTER (WHERE status = 'Sent')::int AS open, count(*) FILTER (WHERE status = 'Accepted' AND quote_date >= date_trunc('month', now()))::int AS won_month,
+                  coalesce(sum(total_sell_usd) FILTER (WHERE status = 'Accepted' AND quote_date >= date_trunc('year', now())), 0)::float AS won_ytd,
+                  coalesce(sum(profit_usd) FILTER (WHERE status = 'Accepted' AND quote_date >= date_trunc('year', now())), 0)::float AS gp_ytd FROM mgl.quotation WHERE is_current`),
+        q(`SELECT count(*) FILTER (WHERE status IN ('Approved','Sent','Partially paid') AND balance > 0)::int AS open, coalesce(sum(balance) FILTER (WHERE status IN ('Approved','Sent','Partially paid')), 0)::float AS ar,
+                  count(*) FILTER (WHERE status IN ('Approved','Sent','Partially paid') AND balance > 0 AND due_date < current_date)::int AS overdue,
+                  count(*) FILTER (WHERE status = 'Draft')::int AS drafts FROM mgl.invoice WHERE inv_type = 'Invoice'`),
+        q(`SELECT count(*) FILTER (WHERE status NOT IN ('Released','Cancelled'))::int AS open FROM mgl.bl_file`),
+        q(`SELECT count(*) FILTER (WHERE status NOT IN ('Delivered to terminal','Cancelled'))::int AS open FROM mgl.dock_receipt`),
+        q(`SELECT count(*) FILTER (WHERE status NOT IN ('Confirmed','Cancelled'))::int AS open FROM mgl.booking`)]);
+      res.json({ scope: req.auth.role === 'management' ? 'All teams' : req.auth.role === 'director' ? (req.auth.team || 'My team') : 'My jobs', stages, quotes: quotes[0] || {}, invoices: invoices[0] || {}, bl_open: bls[0]?.open || 0, dr_open: drs[0]?.open || 0, bookings_open: bookings[0]?.open || 0 });
+    } catch (e) { next(e); }
+  });
+  app.get('/api/portal/people', async (req, res, next) => {
+    try {
+      const r = await pool.query(`SELECT u.id, u.name, u.email, u.role, u.title, u.team_id, t.name AS team, u.active, u.last_login,
+        (SELECT count(*) FROM mgl.job j WHERE j.owner_id = u.id)::int AS jobs,
+        (SELECT count(*) FROM mgl.job j WHERE j.owner_id = u.id AND j.stage NOT IN ('CLOSED','CANCELLED'))::int AS open_jobs,
+        (SELECT count(*) FROM mgl.quotation q WHERE q.owner_id = u.id AND q.is_current AND q.status = 'Sent')::int AS open_quotes,
+        (SELECT coalesce(sum(q.total_sell_usd), 0) FROM mgl.quotation q WHERE q.owner_id = u.id AND q.is_current AND q.status = 'Accepted' AND q.quote_date >= date_trunc('year', now()))::float AS won_ytd,
+        (SELECT coalesce(sum(q.profit_usd), 0) FROM mgl.quotation q WHERE q.owner_id = u.id AND q.is_current AND q.status = 'Accepted' AND q.quote_date >= date_trunc('year', now()))::float AS gp_ytd,
+        (SELECT coalesce(sum(i.balance), 0) FROM mgl.invoice i WHERE i.owner_id = u.id AND i.inv_type = 'Invoice' AND i.status IN ('Approved','Sent','Partially paid'))::float AS ar,
+        (SELECT count(*) FROM mgl.invoice i WHERE i.owner_id = u.id AND i.inv_type = 'Invoice' AND i.status IN ('Approved','Sent','Partially paid') AND i.balance > 0 AND i.due_date < current_date)::int AS overdue
+        FROM mgl.app_user u LEFT JOIN mgl.team t ON t.id = u.team_id WHERE ${scopeSql(req.auth)} ORDER BY t.name NULLS FIRST, u.role DESC, u.name`);
+      const teams = (await pool.query(`SELECT t.id, t.name, t.office, t.director_id, d.name AS director FROM mgl.team t LEFT JOIN mgl.app_user d ON d.id = t.director_id WHERE t.active ${req.auth.role === 'management' ? '' : 'AND t.id = ' + (+req.auth.team_id || 0)} ORDER BY t.name`)).rows;
+      res.json({ items: r.rows, teams });
+    } catch (e) { next(e); }
+  });
+  /* reassign a job (and everything under its MGL Ref) — Director within the team, Management anywhere */
+  app.post('/api/jobs/:ref/owner', async (req, res, next) => {
+    try {
+      if (req.auth.role === 'employee') return res.status(403).json({ error: 'Only Team Directors and Management can reassign jobs' });
+      const ref = String(req.params.ref).toUpperCase(), uid = +req.body?.user_id;
+      const tu = (await pool.sys('SELECT id, name, team_id, active FROM mgl.app_user WHERE id = $1', [uid])).rows[0];
+      if (!tu || !tu.active) return res.status(400).json({ error: 'Choose an active user' });
+      if (req.auth.role === 'director' && tu.team_id !== req.auth.team_id) return res.status(403).json({ error: 'You can only assign jobs to members of your team' });
+      const out = await txUser(async c => {
+        const j = await c.query('SELECT owner_id FROM mgl.job WHERE mgl_ref = $1', [ref]); if (!j.rowCount) return null;
+        await c.query('UPDATE mgl.job SET owner_id = $2, team_id = $3, updated_at = now() WHERE mgl_ref = $1', [ref, tu.id, tu.team_id]);
+        let n = 0; for (const t of ['quotation', 'booking', 'dock_receipt', 'bl_file', 'invoice']) n += (await c.query(`UPDATE mgl.${t} SET owner_id = $2, team_id = $3 WHERE mgl_ref = $1`, [ref, tu.id, tu.team_id])).rowCount;
+        await c.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) VALUES ($1,$2,$3,$4)', [ref, 'JOB_REASSIGNED', JSON.stringify({ from: j.rows[0].owner_id, to: tu.id, records: n }), req.user]);
+        return n;
+      });
+      if (out == null) return res.status(404).json({ error: `Job ${ref} not found in your scope` });
+      res.json({ ok: true, owner: tu.name, records: out });
+    } catch (e) { next(e); }
+  });
+  async function txUser(fn) { const c = await pool.connect(); try { await c.query('BEGIN'); const r = await fn(c); await c.query('COMMIT'); return r; } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); } }
+
+  /* ---- admin: users & teams (Management) ---- */
+  const userCols = `u.id, u.email, u.name, u.role, u.title, u.team_id, t.name AS team, u.active, u.must_change, u.last_login, u.failed_logins, (u.locked_until > now()) AS locked, u.created_at`;
+  app.get('/api/admin/users', async (req, res) => { const r = await pool.sys(`SELECT ${userCols} FROM mgl.app_user u LEFT JOIN mgl.team t ON t.id = u.team_id ORDER BY u.active DESC, t.name NULLS FIRST, u.name`); res.json({ items: r.rows }); });
+  const checkUserBody = (b, partial) => {
+    if (!partial || b.email != null) { if (!EMAIL_RE.test(String(b.email || '').trim())) return 'Enter a valid email address'; }
+    if (!partial || b.name != null) { if (!String(b.name || '').trim()) return 'Enter the person\'s name'; }
+    if (b.role != null && !ROLES.includes(b.role)) return 'Role must be Employee, Team Director or Management';
+    return null;
+  };
+  app.post('/api/admin/users', async (req, res, next) => {
+    try {
+      const b = req.body || {}, bad = checkUserBody(b); if (bad) return res.status(400).json({ error: bad });
+      const role = b.role || 'employee', team = role === 'management' ? (b.team_id ? +b.team_id : null) : +b.team_id || null;
+      if (role !== 'management' && !team) return res.status(400).json({ error: 'Employees and Team Directors must belong to a team' });
+      const pw = b.password ? String(b.password) : tempPassword(); const pbad = pwProblem(pw); if (pbad) return res.status(400).json({ error: pbad });
+      const r = await pool.sys(`INSERT INTO mgl.app_user (email, name, role, team_id, title, pass_hash, must_change, created_by) VALUES ($1,$2,$3,$4,$5,$6,true,$7) RETURNING id`,
+        [String(b.email).trim().toLowerCase(), String(b.name).trim().slice(0, 120), role, team, String(b.title || '').slice(0, 80) || null, await hashPw(pw), req.user]).catch(e => { if (e.code === '23505') { const x = new Error('A user with this email already exists'); x.status = 409; throw x; } throw e; });
+      if (role === 'director' && team && b.make_director !== false) await pool.sys('UPDATE mgl.team SET director_id = $2 WHERE id = $1 AND director_id IS NULL', [team, r.rows[0].id]);
+      let emailed = false;
+      if (b.send_email && mailer) { try { const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, ''); await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to: b.email, subject: 'Your MGL Operations login', text: `Hello ${b.name},\n\nAn MGL Operations account has been created for you.\n\nSign in: ${base}/login.html\nEmail: ${b.email}\nTemporary password: ${pw}\n\nYou will be asked to choose your own password at first sign-in.\n\nMiami Global Lines` }); emailed = true; } catch (e) { console.error(e.message); } }
+      await pool.sys('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', ['USER_CREATED', JSON.stringify({ id: r.rows[0].id, email: b.email, role, team }), req.user]);
+      res.json({ ok: true, id: r.rows[0].id, temp_password: b.password ? undefined : pw, emailed });
+    } catch (e) { next(e); }
+  });
+  app.put('/api/admin/users/:id', async (req, res, next) => {
+    try {
+      const id = +req.params.id, b = req.body || {}, bad = checkUserBody(b, true); if (bad) return res.status(400).json({ error: bad });
+      const cur = (await pool.sys('SELECT * FROM mgl.app_user WHERE id = $1', [id])).rows[0]; if (!cur) return res.status(404).json({ error: 'User not found' });
+      const role = b.role || cur.role, active = b.active == null ? cur.active : !!b.active, team = b.team_id === undefined ? cur.team_id : (b.team_id ? +b.team_id : null);
+      if (role !== 'management' && !team) return res.status(400).json({ error: 'Employees and Team Directors must belong to a team' });
+      if (cur.role === 'management' && (role !== 'management' || !active)) {
+        const others = (await pool.sys("SELECT count(*)::int AS n FROM mgl.app_user WHERE role = 'management' AND active AND id <> $1", [id])).rows[0].n;
+        if (!others) return res.status(400).json({ error: 'At least one active Management user must remain' });
+      }
+      let temp;
+      await pool.sys(`UPDATE mgl.app_user SET email = $2, name = $3, role = $4, team_id = $5, title = $6, active = $7, updated_at = now() WHERE id = $1`,
+        [id, String(b.email ?? cur.email).trim().toLowerCase(), String(b.name ?? cur.name).trim(), role, team, b.title === undefined ? cur.title : String(b.title || '').slice(0, 80) || null, active]);
+      if (b.reset_password) { temp = tempPassword(); await pool.sys('UPDATE mgl.app_user SET pass_hash = $2, must_change = true, failed_logins = 0, locked_until = NULL WHERE id = $1', [id, await hashPw(temp)]); }
+      if (b.unlock) await pool.sys('UPDATE mgl.app_user SET failed_logins = 0, locked_until = NULL WHERE id = $1', [id]);
+      if (!active || b.reset_password || role !== cur.role || team !== cur.team_id) await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1', [id]);   // new rights apply at next sign-in
+      await pool.sys('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', ['USER_UPDATED', JSON.stringify({ id, role, team, active, reset: !!b.reset_password, team_changed: team !== cur.team_id }), req.user]);
+      res.json({ ok: true, temp_password: temp });
+    } catch (e) { if (e.code === '23505') return res.status(409).json({ error: 'A user with this email already exists' }); next(e); }
+  });
+  app.get('/api/admin/teams', async (req, res) => { const r = await pool.sys(`SELECT t.*, d.name AS director, (SELECT count(*) FROM mgl.app_user u WHERE u.team_id = t.id AND u.active)::int AS members FROM mgl.team t LEFT JOIN mgl.app_user d ON d.id = t.director_id ORDER BY t.active DESC, t.name`); res.json({ items: r.rows }); });
+  app.post('/api/admin/teams', async (req, res, next) => {
+    try { const b = req.body || {}, name = String(b.name || '').trim().slice(0, 80); if (!name) return res.status(400).json({ error: 'Enter a team name' });
+      const r = await pool.sys('INSERT INTO mgl.team (name, office, director_id) VALUES ($1,$2,$3) RETURNING id', [name, b.office || null, b.director_id || null]); res.json({ ok: true, id: r.rows[0].id });
+    } catch (e) { if (e.code === '23505') return res.status(409).json({ error: 'A team with this name already exists' }); next(e); }
+  });
+  app.put('/api/admin/teams/:id', async (req, res, next) => {
+    try { const b = req.body || {}, id = +req.params.id;
+      if (b.director_id) { const d = (await pool.sys('SELECT role, team_id FROM mgl.app_user WHERE id = $1', [b.director_id])).rows[0]; if (!d || d.role !== 'director' || d.team_id !== id) return res.status(400).json({ error: 'The Team Director must be a user with role Team Director in this team' }); }
+      await pool.sys('UPDATE mgl.team SET name = coalesce($2, name), office = coalesce($3, office), director_id = $4, active = coalesce($5, active) WHERE id = $1', [id, b.name || null, b.office || null, b.director_id || null, b.active == null ? null : !!b.active]);
+      res.json({ ok: true });
+    } catch (e) { if (e.code === '23505') return res.status(409).json({ error: 'A team with this name already exists' }); next(e); }
+  });
+  /* records created before logins existed (no owner yet) — grouped by the name the old modules recorded */
+  const OWNED = ['job', 'quotation', 'booking', 'dock_receipt', 'bl_file', 'invoice'];
+  app.get('/api/admin/unassigned', async (req, res, next) => {
+    try {
+      const r = await pool.query(OWNED.map(t => `SELECT '${t}' AS kind, coalesce(nullif(created_by, ''), '(unknown)') AS created_by, count(*)::int AS n FROM mgl.${t} WHERE owner_id IS NULL GROUP BY 2`).join(' UNION ALL ') + ' ORDER BY 2, 1');
+      const by = {}; r.rows.forEach(x => { (by[x.created_by] = by[x.created_by] || { created_by: x.created_by, total: 0 })[x.kind] = x.n; by[x.created_by].total += x.n; });
+      res.json({ items: Object.values(by).sort((a, b) => b.total - a.total) });
+    } catch (e) { next(e); }
+  });
+  app.post('/api/admin/assign', async (req, res, next) => {
+    try {
+      const cb = String(req.body?.created_by ?? ''), uid = +req.body?.user_id;
+      const tu = (await pool.sys('SELECT id, team_id FROM mgl.app_user WHERE id = $1 AND active', [uid])).rows[0]; if (!tu) return res.status(400).json({ error: 'Choose an active user' });
+      const n = await txUser(async c => {
+        const match = cb === '(unknown)' ? "coalesce(nullif(created_by, ''), '(unknown)') = '(unknown)'" : 'created_by = $3';
+        const p = cb === '(unknown)' ? [tu.id, tu.team_id] : [tu.id, tu.team_id, cb];
+        let k = (await c.query(`UPDATE mgl.job SET owner_id = $1, team_id = $2 WHERE owner_id IS NULL AND ${match}`, p)).rowCount;
+        for (const t of OWNED.slice(1)) {
+          k += (await c.query(`UPDATE mgl.${t} x SET owner_id = j.owner_id, team_id = j.team_id FROM mgl.job j WHERE x.mgl_ref = j.mgl_ref AND x.owner_id IS NULL AND j.owner_id IS NOT NULL`)).rowCount;
+          k += (await c.query(`UPDATE mgl.${t} SET owner_id = $1, team_id = $2 WHERE owner_id IS NULL AND ${match}`, p)).rowCount;
+        }
+        await c.query('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', ['RECORDS_ASSIGNED', JSON.stringify({ created_by: cb, user_id: tu.id, records: k }), req.user]);
+        return k;
+      });
+      res.json({ ok: true, records: n });
+    } catch (e) { next(e); }
+  });
+  /* employee leaves → hand over their jobs; employee changes team → optionally move their history with them */
+  app.post('/api/admin/transfer', async (req, res, next) => {
+    try {
+      const from = +req.body?.from_user_id, to = req.body?.to_user_id ? +req.body.to_user_id : null, openOnly = !!req.body?.open_only;
+      const fu = (await pool.sys('SELECT id, team_id FROM mgl.app_user WHERE id = $1', [from])).rows[0]; if (!fu) return res.status(404).json({ error: 'User not found' });
+      const tu = to ? (await pool.sys('SELECT id, team_id FROM mgl.app_user WHERE id = $1 AND active', [to])).rows[0] : fu;
+      if (!tu) return res.status(400).json({ error: 'Choose an active user to receive the jobs' });
+      const n = await txUser(async c => {
+        const refs = (await c.query(`SELECT mgl_ref FROM mgl.job WHERE owner_id = $1 ${openOnly ? "AND stage NOT IN ('CLOSED','CANCELLED')" : ''}`, [from])).rows.map(r => r.mgl_ref);
+        let k = (await c.query('UPDATE mgl.job SET owner_id = $2, team_id = $3 WHERE mgl_ref = ANY($1)', [refs, tu.id, tu.team_id])).rowCount;
+        for (const t of OWNED.slice(1)) k += (await c.query(`UPDATE mgl.${t} SET owner_id = $2, team_id = $3 WHERE mgl_ref = ANY($1) OR (owner_id = $4 AND mgl_ref IS NULL ${openOnly ? "AND coalesce(status, '') NOT IN ('Paid','Void','Released','Cancelled','Delivered to terminal')" : ''})`, [refs, tu.id, tu.team_id, from])).rowCount;
+        await c.query('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', ['JOBS_TRANSFERRED', JSON.stringify({ from, to: tu.id, team: tu.team_id, jobs: refs.length, records: k, openOnly }), req.user]);
+        return { jobs: refs.length, records: k };
+      });
+      res.json({ ok: true, ...n });
+    } catch (e) { next(e); }
+  });
+  app.get('/api/admin/logins', async (req, res) => { const r = await pool.sys('SELECT l.at, l.email, l.ok, l.reason, l.ip, u.name FROM mgl.login_log l LEFT JOIN mgl.app_user u ON u.id = l.user_id ORDER BY l.at DESC LIMIT 300'); res.json({ items: r.rows }); });
+
+  /* ---- pages: every module needs a signed-in user; the user is handed to the page ---- */
+  const PAGES = { '/': 'portal.html', '/portal.html': 'portal.html', '/quotation.html': 'quotation.html', '/booking.html': 'booking.html', '/crm.html': 'crm.html', '/doc-receipt.html': 'doc-receipt.html', '/documentation.html': 'documentation.html', '/invoice.html': 'invoice.html', '/dashboard.html': 'dashboard.html' };
+  const cache = {};
+  const page = f => { const p = path.join(publicDir, f), m = fs.statSync(p).mtimeMs; if (!cache[f] || cache[f].m !== m) cache[f] = { m, html: fs.readFileSync(p, 'utf8') }; return cache[f].html; };
+  app.get('/index.html', (req, res) => res.redirect(302, '/quotation.html'));
+  app.get('/login.html', async (req, res, next) => { try { const u = await sessionUser(req); if (u && !req.query.reset) return res.redirect(302, '/'); } catch (e) {} next(); });
+  app.get(Object.keys(PAGES), async (req, res, next) => {
+    try {
+      const u = await sessionUser(req);
+      if (!u) return res.redirect(302, '/login.html' + (req.path === '/' ? '' : '?next=' + encodeURIComponent(req.path)));
+      if (u.must_change && PAGES[req.path] !== 'portal.html') return res.redirect(302, '/portal.html#account');
+      const me = JSON.stringify(meJson(u)).replace(/</g, '\\u003c');
+      const html = page(PAGES[req.path]).replace(/<head>/i, `<head><script>window.MGL_ME=${me};window.MGL_IDLE=${IDLE_MIN};</script><script src="/mgl-auth.js"></script>`);
+      res.set({ 'Cache-Control': 'no-store', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff' }).type('html').send(html);
+    } catch (e) { next(e); }
+  });
+
+  return { ALS, hashPw, pwProblem };
+}
+
+/* first Management user: ADMIN_EMAIL / ADMIN_PASSWORD on start-up, or `node server.js --create-admin email "Name" password` */
+async function ensureAdmin(pool, email, name, password) {
+  if (!email || !password) return null;
+  const n = (await pool.sys('SELECT count(*)::int AS n FROM mgl.app_user')).rows[0].n;
+  if (n && !process.argv.includes('--create-admin')) return null;
+  const bad = pwProblem(password); if (bad) throw new Error('Admin password: ' + bad);
+  await pool.sys(`INSERT INTO mgl.app_user (email, name, role, pass_hash, must_change, created_by) VALUES (lower($1), $2, 'management', $3, false, 'setup')
+    ON CONFLICT ((lower(email))) DO UPDATE SET role = 'management', active = true, pass_hash = EXCLUDED.pass_hash, failed_logins = 0, locked_until = NULL`, [email, name || 'Administrator', await hashPw(password)]);
+  return email;
+}
+async function checkDbRole(pool) {
+  const r = await pool.sys("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mgl_rls') AS role, pg_has_role(current_user, 'mgl_rls', 'MEMBER') AS member").catch(() => ({ rows: [{ role: false }] }));
+  return !!(r.rows[0].role && r.rows[0].member);
+}
+module.exports = { setup, ensureAdmin, checkDbRole, ALS };

@@ -1,0 +1,16 @@
+'use strict';
+const $ = s => document.querySelector(s), q = new URLSearchParams(location.search);
+const msg = (t, err) => { const m = $('#msg'); m.textContent = t; m.className = 'msg ' + (err ? 'err' : 'ok'); m.hidden = !t; };
+async function post(p, b) { const r = await fetch('/api/auth/' + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(b) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Something went wrong'); return j; }
+const mode = m => { ['login', 'forgot', 'reset'].forEach(k => $('#f-' + k).hidden = k !== m); msg(''); };
+$('#f-login').addEventListener('submit', async e => { e.preventDefault(); const b = $('#go'); b.disabled = true; b.textContent = 'Signing in…';
+  try { const r = await post('login', { email: $('#email').value, password: $('#pw').value }); try { localStorage.setItem('mgl_last_email', $('#email').value); } catch (x) {}
+    const nx = q.get('next'); location.href = r.me.must_change ? '/portal.html#account' : (nx && /^\/[a-z-]+\.html$/.test(nx) ? nx : '/'); }
+  catch (x) { msg(x.message, true); b.disabled = false; b.textContent = 'Sign in'; $('#pw').select(); } });
+$('#f-forgot').addEventListener('submit', async e => { e.preventDefault(); try { const r = await post('forgot', { email: $('#femail').value }); msg(r.message); } catch (x) { msg(x.message, true); } });
+$('#f-reset').addEventListener('submit', async e => { e.preventDefault(); if ($('#r1').value !== $('#r2').value) { msg('The passwords do not match', true); return; }
+  try { await post('reset', { token: q.get('reset'), password: $('#r1').value }); history.replaceState(null, '', '/login.html'); mode('login'); msg('Password set — sign in with your new password.'); } catch (x) { msg(x.message, true); } });
+document.addEventListener('click', e => { const t = e.target.closest('[data-mode]'); if (t) { e.preventDefault(); mode(t.dataset.mode); } });
+try { $('#email').value = localStorage.getItem('mgl_last_email') || ''; } catch (e) {}
+if (q.get('reset')) mode('reset'); else { mode('login'); ($('#email').value ? $('#pw') : $('#email')).focus(); }
+if (q.get('next')) msg('Please sign in to continue.');

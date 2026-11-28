@@ -1,0 +1,22 @@
+{
+  "name": "mgl-quotation-api",
+  "version": "1.0.0",
+  "description": "Miami Global Line — Freight Quotation module API (PostgreSQL)",
+  "main": "server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "migrate": "node server.js --migrate",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "nodemailer": "^6.9.16",
+    "nodemailer": "^6.10.1",
+    "pg": "^8.13.1"
+  }
+}
