@@ -50,16 +50,51 @@ if (process.argv.includes('--create-admin')) {   // node server.js --create-admi
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : process.env.TRUST_PROXY);
 app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()', 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups'
+  });
+  if (req.secure || process.env.COOKIE_SECURE === '1') res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
+  next();
+});
 app.use(express.json({ limit: '25mb' }));
 const PUBLIC = path.join(__dirname, 'public');
 /* login, sessions, hierarchy security, admin & portal API — must come before every other route */
 const AUTH = require('./auth').setup(app, pool, { mailer, publicDir: PUBLIC });
 app.use((req, res, next) => (req.method === 'GET' && /\.html?$/i.test(req.path) && req.path !== '/login.html') ? res.redirect(302, '/') : next());
 app.use('/', express.static(PUBLIC, { index: false }));
+/* object-level authorization for actions that leave the system: the user must be able to see the record */
+const visible = async (sql, params) => (await pool.query(sql, params)).rowCount > 0;
+const existsAnywhere = async (sql, params) => (await pool.sys(sql, params)).rowCount > 0;
+const deny = res => res.status(404).json({ error: 'Record not found in your scope' });
+app.use('/api', async (req, res, next) => {
+  try {
+    if (req.method !== 'POST' || !req.auth) return next();
+    let m;
+    if (req.path === '/email') { const ref = req.body?.mglRef; if (!ref || !(await visible('SELECT 1 FROM mgl.job WHERE mgl_ref = $1', [ref]))) return deny(res); }
+    else if ((m = /^\/bookings\/([^/]+)\/(email|submit)$/.exec(req.path))) { if (!(await visible('SELECT 1 FROM mgl.job WHERE mgl_ref = $1', [decodeURIComponent(m[1])]))) return deny(res); }
+    else if ((m = /^\/dr\/([^/]+)\/email$/.exec(req.path))) { if (!(await visible('SELECT 1 FROM mgl.dock_receipt WHERE id = $1', [decodeURIComponent(m[1])]))) return deny(res); }
+    else if ((m = /^\/bl\/([^/]+)\/(email|inttra)$/.exec(req.path))) { if (!(await visible('SELECT 1 FROM mgl.bl_file WHERE id = $1', [decodeURIComponent(m[1])]))) return deny(res); }
+    else if ((m = /^\/invoices\/([^/]+)\/email$/.exec(req.path))) { const id = decodeURIComponent(m[1]); if (!(await visible('SELECT 1 FROM mgl.invoice WHERE id = $1', [id])) && await existsAnywhere('SELECT 1 FROM mgl.invoice WHERE id = $1', [id])) return deny(res); }
+    else if (req.path === '/qbo') {
+      const b = req.body || {};
+      if (b.action === 'createEstimate' && b.mglRef && !(await visible('SELECT 1 FROM mgl.job WHERE mgl_ref = $1', [b.mglRef]))) return deny(res);
+      if (['getInvoice', 'sendInvoice', 'updateInvoice'].includes(b.action) && !(await visible('SELECT 1 FROM mgl.invoice WHERE qb_id = $1', [String(b.qbId || '')]))) return deny(res);
+      if (b.action === 'createInvoice' && b.invoiceId && !(await visible('SELECT 1 FROM mgl.invoice WHERE id = $1', [b.invoiceId])) && await existsAnywhere('SELECT 1 FROM mgl.invoice WHERE id = $1', [b.invoiceId])) return deny(res);
+      if (b.action === 'sendInvoice' && !(await require('./auth').hit(pool, 'mail-user:' + req.auth.id, 60, 3600))) return res.status(429).json({ error: 'Too many emails this hour' });
+    }
+    next();
+  } catch (e) { next(e); }
+});
 const wrap = fn => (req, res) => fn(req, res).catch(e => {
   if (e.code === '42501') return res.status(403).json({ error: 'You do not have access to this record — it belongs to another user or team' });
-  if (e.code === '23505' && !e.status) return res.status(409).json({ error: 'That number is already used — ' + (e.detail || e.message) });
-  console.error(e); res.status(e.status || 500).json({ error: e.message });
+  if (e.code === '23505' && !e.status) return res.status(409).json({ error: 'That number or name is already used — choose another' });
+  if (e.status && e.status < 500 || e.status === 501 || e.status === 502) return res.status(e.status).json({ error: e.message });
+  const id = require('crypto').randomBytes(4).toString('hex');            // never send database / stack details to the browser
+  console.error('[' + id + ']', req.method, req.path, e.code || '', e.message); res.status(500).json({ error: 'Something went wrong on the server (ref ' + id + ')' });
 });
 const n = v => { const x = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(x) ? x : null; };
 const d = v => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null);
@@ -418,8 +453,8 @@ const crypto = require('crypto');
 const QBO_TOKEN_URL = () => process.env.QBO_TOKEN_URL || 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
 const QBO_BASE = () => process.env.QBO_API_BASE || (process.env.QBO_ENV === 'production' ? 'https://quickbooks.api.intuit.com' : 'https://sandbox-quickbooks.api.intuit.com');
 const qboBasic = () => 'Basic ' + Buffer.from(`${process.env.QBO_CLIENT_ID}:${process.env.QBO_CLIENT_SECRET}`).toString('base64');
-const setSetting = (k, v) => pool.query(`INSERT INTO mgl.app_setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, [k, JSON.stringify(v)]);
-const getSetting = async k => (await pool.query('SELECT value FROM mgl.app_setting WHERE key=$1', [k])).rows[0]?.value;
+const setSetting = (k, v) => pool.sys(`INSERT INTO mgl.app_setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, [k, JSON.stringify(v)]);
+const getSetting = async k => (await pool.sys('SELECT value FROM mgl.app_setting WHERE key=$1', [k])).rows[0]?.value;
 let QBO_REALM = null, QBO_ACCESS = null;
 async function qboToken() {
   if (QBO_ACCESS && QBO_ACCESS.exp > Date.now() + 60000) return QBO_ACCESS.token;
@@ -660,12 +695,14 @@ app.get('/api/mis/reports', wrap(async (req, res) => {
 app.put('/api/mis/reports/:id', wrap(async (req, res) => {
   const b = req.body || {};
   if (!b.name || !b.spec || typeof b.spec !== 'object') return res.status(400).json({ error: 'name and spec are required' });
+  const own = await pool.query('SELECT owner FROM mgl.mis_report WHERE id = $1', [String(req.params.id).slice(0, 80)]);
+  if (own.rowCount && own.rows[0].owner !== req.user && req.auth.role !== 'management') return res.status(403).json({ error: 'Only the person who saved this report (or Management) can change it' });
   await pool.query(`INSERT INTO mgl.mis_report (id, name, description, spec, owner, shared, pinned) VALUES ($1,$2,$3,$4,$5,$6,$7)
     ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, spec=EXCLUDED.spec, shared=EXCLUDED.shared, pinned=EXCLUDED.pinned, updated_at=now()`,
     [String(req.params.id).slice(0, 80), String(b.name).slice(0, 200), b.description || null, JSON.stringify(b.spec), req.user, b.shared !== false, !!b.pinned]);
   res.json({ ok: true });
 }));
-app.delete('/api/mis/reports/:id', wrap(async (req, res) => { const r = await pool.query('DELETE FROM mgl.mis_report WHERE id=$1', [req.params.id]); res.json({ ok: true, deleted: r.rowCount }); }));
+app.delete('/api/mis/reports/:id', wrap(async (req, res) => { const r = await pool.query("DELETE FROM mgl.mis_report WHERE id=$1 AND (owner = $2 OR $3 = 'management')", [req.params.id, req.user, req.auth.role]); res.json({ ok: true, deleted: r.rowCount }); }));
 app.put('/api/mis/targets', wrap(async (req, res) => {
   const items = (req.body?.items || []).filter(t => /^\d{4}-\d{2}$/.test(t.period) && MIS_METRICS.includes(t.metric));
   await tx(async c => { for (const t of items) {

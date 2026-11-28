@@ -65,6 +65,20 @@ Put HTTPS in front of the API (nginx, Caddy, IIS, or your cloud's load balancer)
   - Forgot-password emails a 1-hour link through SMTP (Microsoft 365: `smtp.office365.com:587`).
 - **Same PC, different person.** When another person signs in on a shared computer, the previous person's cached records are removed from the browser.
 
+**Security hardening (sql/009)**
+- Rate limits are counted in PostgreSQL, so every server instance shares them:
+  - sign-in: 30 per IP and 15 per email per 15 minutes;
+  - password reset: 5 per IP and 3 per email per hour;
+  - outbound email and carrier submissions: 60 per user per hour;
+  - AI: 150 per user per hour;
+  - API: 3,000 requests per user per 5 minutes.
+- The request role `mgl_rls` cannot read password hashes, sessions, the sign-in log or the QuickBooks token.
+- Emailing, carrier submission and QuickBooks actions first check that the record is visible to the user.
+- Passwords use scrypt with N=2^17, r=8, p=1. Older hashes are upgraded at the next sign-in.
+- Every response carries a Content-Security-Policy and other security headers.
+- State-changing requests must be same-origin JSON.
+- 500 errors return a reference code only; the details stay in the server log.
+
 | Route | Purpose |
 |---|---|
 | `POST /api/auth/login`, `/logout`, `/forgot`, `/reset` | Sign-in, sign-out, password reset |

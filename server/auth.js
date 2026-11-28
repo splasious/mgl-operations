@@ -39,18 +39,33 @@ function patchPool(pool) {
 }
 
 /* ---------- passwords & tokens ---------- */
-const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 64, { N: 16384, r: 8, p: 1 }, (e, k) => e ? no(e) : ok(k)));
-async function hashPw(pw) { const salt = crypto.randomBytes(16); return `scrypt$${salt.toString('hex')}$${(await scrypt(pw, salt)).toString('hex')}`; }
+const SCRYPT = { N: 131072, r: 8, p: 1 };   // OWASP 2024+: N=2^17, r=8, p=1
+const scrypt = (pw, salt, o = SCRYPT) => new Promise((ok, no) => crypto.scrypt(pw, salt, 64, { ...o, maxmem: 256 * 1024 * 1024 }, (e, k) => e ? no(e) : ok(k)));
+async function hashPw(pw) { const salt = crypto.randomBytes(16); return `scrypt2$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('hex')}$${(await scrypt(pw, salt)).toString('hex')}`; }
 async function checkPw(pw, stored) {
-  const [alg, salt, hex] = String(stored || '').split('$'); if (alg !== 'scrypt' || !salt || !hex) { await scrypt('x', 'pad'); return false; }
-  const k = await scrypt(String(pw), Buffer.from(salt, 'hex')), h = Buffer.from(hex, 'hex');
+  const parts = String(stored || '').split('$');
+  let o, salt, hex;
+  if (parts[0] === 'scrypt2' && parts.length === 6) { o = { N: +parts[1], r: +parts[2], p: +parts[3] }; salt = parts[4]; hex = parts[5]; }
+  else if (parts[0] === 'scrypt' && parts.length === 3) { o = { N: 16384, r: 8, p: 1 }; salt = parts[1]; hex = parts[2]; }   // older hashes, upgraded at next sign-in
+  else { await scrypt('x', 'pad'); return false; }
+  const k = await scrypt(String(pw), Buffer.from(salt, 'hex'), o), h = Buffer.from(hex, 'hex');
   return h.length === k.length && crypto.timingSafeEqual(h, k);
 }
+const needsRehash = stored => !String(stored || '').startsWith(`scrypt2$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$`);
 const pwProblem = pw => { pw = String(pw || ''); if (pw.length < 10) return 'Password must be at least 10 characters'; if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Password must contain letters and numbers'; if (pw.length > 200) return 'Password is too long'; return null; };
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const tempPassword = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; let s = ''; const b = crypto.randomBytes(14); for (const x of b) s += A[x % A.length]; return s.slice(0, 4) + '-' + s.slice(4, 8) + '-' + s.slice(8, 12) + '7'; };
 const cookies = req => Object.fromEntries(String(req.headers.cookie || '').split(';').map(s => s.trim().split('=')).filter(p => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
 const ipOf = req => String(req.ip || req.socket?.remoteAddress || '').slice(0, 60);
+
+/* ---------- rate limits (shared by every server instance: counted in PostgreSQL) ---------- */
+async function hit(pool, key, max, windowSec) {
+  const bucket = Math.floor(Date.now() / 1000 / windowSec);
+  const r = await pool.sys(`INSERT INTO mgl.rate_limit (key, bucket, n) VALUES ($1, $2, 1) ON CONFLICT (key, bucket) DO UPDATE SET n = mgl.rate_limit.n + 1 RETURNING n`, [String(key).slice(0, 200), bucket]);
+  if (Math.random() < 0.01) pool.sys('DELETE FROM mgl.rate_limit WHERE bucket < $1', [Math.floor(Date.now() / 1000 / 86400) * 86400 / 60 - 1440]).catch(() => {});
+  return r.rows[0].n <= max;
+}
+const tooMany = (res, what) => res.status(429).json({ error: `Too many ${what} — please wait a few minutes and try again` });
 
 /* ---------- main setup ---------- */
 function setup(app, pool, { mailer, publicDir }) {
@@ -70,19 +85,44 @@ function setup(app, pool, { mailer, publicDir }) {
   }
   const meJson = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_label: ROLE_LABEL[u.role], team_id: u.team_id, team: u.team || null, title: u.title || '', must_change: !!u.must_change });
 
+  /* ---- guard for everything else under /api ---- */
+  const OPEN = new Set(['/auth/login', '/auth/logout', '/auth/forgot', '/auth/reset', '/qbo/callback']);
+  const GUARDS = [   // company-level actions
+    ['PUT', /^\/settings$/, ['management'], 'Only Management can change company-wide settings'],
+    ['PUT', /^\/mis\/targets$/, ['management'], 'Only Management can set targets'],
+    ['PUT', /^\/carriers$/, ['director', 'management'], 'Only Team Directors and Management can edit the carrier list'],
+    ['DELETE', /^\/crm\/orgs\//, ['director', 'management'], 'Only Team Directors and Management can delete CRM companies'],
+    ['GET', /^\/qbo\/connect$/, ['management'], 'Only Management can connect QuickBooks'],
+    ['ALL', /^\/admin\//, ['management'], 'Management only']
+  ];
+  app.use('/api', async (req, res, next) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {   // CSRF: cross-site requests are refused (also for sign-in and reset)
+      const o = req.get('origin') || req.get('referer'); if (o) { try { if (new URL(o).host !== req.get('host')) return res.status(403).json({ error: 'Cross-site request refused' }); } catch (e) { return res.status(403).json({ error: 'Bad origin' }); } }
+      if (!/application\/json/i.test(req.get('content-type') || '') && req.path !== '/auth/logout') return res.status(415).json({ error: 'JSON requests only' });
+    }
+    if (OPEN.has(req.path)) return next();
+    let u; try { u = await sessionUser(req); } catch (e) { console.error(e); return res.status(503).json({ error: 'Database unavailable' }); }
+    if (!u) return res.status(401).json({ error: 'Please sign in', login: '/login.html' });
+    if (u.must_change && !['/auth/me', '/auth/password'].includes(req.path)) return res.status(403).json({ error: 'Please change your temporary password first', change: '/portal.html#account' });
+    for (const [m, re, roles, msg] of GUARDS) if ((m === 'ALL' || m === req.method) && re.test(req.path) && !roles.includes(u.role)) return res.status(403).json({ error: msg });
+    const outbound = req.method === 'POST' && (/\/email$/.test(req.path) || req.path === '/email' || /\/submit$/.test(req.path) || /\/inttra$/.test(req.path));
+    if (outbound && !(await hit(pool, 'mail-user:' + u.id, 60, 3600))) return tooMany(res, 'emails / carrier submissions this hour');
+    if (req.path === '/ai' && req.method === 'POST' && !(await hit(pool, 'ai-user:' + u.id, 150, 3600))) return tooMany(res, 'AI requests this hour');
+    if (!(await hit(pool, 'api-user:' + u.id, 3000, 300))) return tooMany(res, 'requests');
+    req.auth = u; req.user = u.email;                        // req.user is what the modules record as actor
+    ALS.run(u, () => next());
+  });
+
   /* ---- auth routes (no session needed) ---- */
-  const tries = new Map();   // per-IP throttle
   app.post('/api/auth/login', async (req, res) => {
     try {
-      const ip = ipOf(req), t = tries.get(ip) || { n: 0, at: Date.now() }; if (Date.now() - t.at > 15 * 60000) { t.n = 0; t.at = Date.now(); }
-      if (t.n >= 30) return res.status(429).json({ error: 'Too many sign-in attempts from this network — wait 15 minutes' });
-      const email = String(req.body?.email || '').trim().toLowerCase(), pw = String(req.body?.password || '');
+      const ip = ipOf(req), email = String(req.body?.email || '').trim().toLowerCase().slice(0, 200), pw = String(req.body?.password || '').slice(0, 200);
+      if (!(await hit(pool, 'login-ip:' + ip, 30, 900)) || !(await hit(pool, 'login-email:' + email, 15, 900))) return tooMany(res, 'sign-in attempts');
       const r = await pool.sys('SELECT * FROM mgl.app_user WHERE lower(email) = $1', [email]), u = r.rows[0];
       const log = (ok, reason) => pool.sys('INSERT INTO mgl.login_log (email, user_id, ok, reason, ip) VALUES ($1,$2,$3,$4,$5)', [email.slice(0, 200), u?.id || null, ok, reason, ip]).catch(() => {});
       if (u && u.locked_until && new Date(u.locked_until) > new Date()) { await log(false, 'locked'); return res.status(423).json({ error: `Account locked after ${LOCK_AFTER} wrong passwords — try again after ${new Date(u.locked_until).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: 'America/New_York' })} ET or ask Management to unlock it` }); }
       const good = await checkPw(pw, u?.pass_hash);
       if (!u || !good || !u.active) {
-        t.n++; tries.set(ip, t);
         if (u && !good) await pool.sys(`UPDATE mgl.app_user SET failed_logins = failed_logins + 1, locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3) ELSE locked_until END WHERE id = $1`, [u.id, LOCK_AFTER, LOCK_MIN]);
         await log(false, !u ? 'unknown email' : !good ? 'wrong password' : 'inactive');
         return res.status(401).json({ error: 'Email or password is not correct' });
@@ -91,7 +131,8 @@ function setup(app, pool, { mailer, publicDir }) {
       await pool.sys(`INSERT INTO mgl.app_session (token_hash, user_id, expires_at, ip, user_agent) VALUES ($1,$2, now() + make_interval(hours => $3), $4, $5)`, [sha(token), u.id, MAX_HOURS, ip, String(req.get('user-agent') || '').slice(0, 300)]);
       await pool.sys('UPDATE mgl.app_user SET failed_logins = 0, locked_until = NULL, last_login = now() WHERE id = $1', [u.id]);
       await pool.sys('DELETE FROM mgl.app_session WHERE expires_at < now() OR last_seen < now() - interval \'7 days\'').catch(() => {});
-      await log(true, null); tries.delete(ip);
+      await log(true, null);
+      if (needsRehash(u.pass_hash)) pool.sys('UPDATE mgl.app_user SET pass_hash = $2 WHERE id = $1', [u.id, await hashPw(pw)]).catch(() => {});
       setCookie(req, res, token, MAX_HOURS * 3600);
       const team = u.team_id ? (await pool.sys('SELECT name FROM mgl.team WHERE id = $1', [u.team_id])).rows[0]?.name : null;
       res.json({ ok: true, me: meJson({ ...u, team }) });
@@ -102,7 +143,8 @@ function setup(app, pool, { mailer, publicDir }) {
     clearCookie(req, res); res.json({ ok: true });
   });
   app.post('/api/auth/forgot', async (req, res) => {
-    const email = String(req.body?.email || '').trim().toLowerCase();
+    const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 200);
+    if (!(await hit(pool, 'forgot-ip:' + ipOf(req), 5, 3600)) || !(await hit(pool, 'forgot-email:' + email, 3, 3600))) return tooMany(res, 'reset requests');
     try {
       const u = (await pool.sys('SELECT id, name, email FROM mgl.app_user WHERE lower(email) = $1 AND active', [email])).rows[0];
       if (u && mailer) {
@@ -116,6 +158,7 @@ function setup(app, pool, { mailer, publicDir }) {
     res.json({ ok: true, message: mailer ? 'If that email is registered, a reset link has been sent.' : 'Email is not set up on the server — ask Management to reset your password.' });
   });
   app.post('/api/auth/reset', async (req, res) => {
+    if (!(await hit(pool, 'reset-ip:' + ipOf(req), 10, 3600))) return tooMany(res, 'reset attempts');
     const { token, password } = req.body || {}, bad = pwProblem(password); if (bad) return res.status(400).json({ error: bad });
     const r = await pool.sys('SELECT user_id FROM mgl.password_reset WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()', [sha(String(token || ''))]);
     if (!r.rowCount) return res.status(400).json({ error: 'This reset link is invalid or has expired — request a new one' });
@@ -123,29 +166,6 @@ function setup(app, pool, { mailer, publicDir }) {
     await pool.sys('UPDATE mgl.app_user SET pass_hash = $2, must_change = false, failed_logins = 0, locked_until = NULL, updated_at = now() WHERE id = $1', [r.rows[0].user_id, await hashPw(password)]);
     await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1', [r.rows[0].user_id]);
     res.json({ ok: true });
-  });
-
-  /* ---- guard for everything else under /api ---- */
-  const OPEN = new Set(['/auth/login', '/auth/logout', '/auth/forgot', '/auth/reset', '/qbo/callback']);
-  const GUARDS = [   // company-level actions
-    ['PUT', /^\/settings$/, ['management'], 'Only Management can change company-wide settings'],
-    ['PUT', /^\/mis\/targets$/, ['management'], 'Only Management can set targets'],
-    ['PUT', /^\/carriers$/, ['director', 'management'], 'Only Team Directors and Management can edit the carrier list'],
-    ['DELETE', /^\/crm\/orgs\//, ['director', 'management'], 'Only Team Directors and Management can delete CRM companies'],
-    ['GET', /^\/qbo\/connect$/, ['management'], 'Only Management can connect QuickBooks'],
-    ['ALL', /^\/admin\//, ['management'], 'Management only']
-  ];
-  app.use('/api', async (req, res, next) => {
-    if (OPEN.has(req.path)) return next();
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {   // CSRF: cross-site requests are refused
-      const o = req.get('origin'); if (o) { try { if (new URL(o).host !== req.get('host')) return res.status(403).json({ error: 'Cross-site request refused' }); } catch (e) { return res.status(403).json({ error: 'Bad origin' }); } }
-    }
-    let u; try { u = await sessionUser(req); } catch (e) { console.error(e); return res.status(503).json({ error: 'Database unavailable' }); }
-    if (!u) return res.status(401).json({ error: 'Please sign in', login: '/login.html' });
-    if (u.must_change && !['/auth/me', '/auth/password'].includes(req.path)) return res.status(403).json({ error: 'Please change your temporary password first', change: '/portal.html#account' });
-    for (const [m, re, roles, msg] of GUARDS) if ((m === 'ALL' || m === req.method) && re.test(req.path) && !roles.includes(u.role)) return res.status(403).json({ error: msg });
-    req.auth = u; req.user = u.email;                        // req.user is what the modules record as actor
-    ALS.run(u, () => next());
   });
 
   /* ---- signed-in routes ---- */
@@ -353,4 +373,4 @@ async function checkDbRole(pool) {
   const r = await pool.sys("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mgl_rls') AS role, pg_has_role(current_user, 'mgl_rls', 'MEMBER') AS member").catch(() => ({ rows: [{ role: false }] }));
   return !!(r.rows[0].role && r.rows[0].member);
 }
-module.exports = { setup, ensureAdmin, checkDbRole, ALS };
+module.exports = { setup, ensureAdmin, checkDbRole, ALS, hit };
