@@ -174,4 +174,31 @@ async function seedBulk(app, pool) {
     console.log('Demo data: reporting shipments ready');
   } finally { srv.close(); }
 }
-module.exports = { seed, seedBulk, PEOPLE, PW, DOMAIN: D };
+
+/* ---------- CRM: customers + vendor network (runs once, marker demo_crm_v1) ---------- */
+async function seedCrm(app, pool) {
+  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
+  if (!(await pool.sys("SELECT pg_try_advisory_lock(7342004) AS ok")).rows[0].ok) return;
+  if ((await pool.sys("SELECT 1 FROM mgl.app_setting WHERE key = 'demo_crm_v1'")).rowCount) return;
+  if (!(await pool.sys('SELECT 1 FROM mgl.app_user WHERE lower(email) = $1', ['asha@' + D])).rowCount) return;
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = a => a[Math.floor(rnd() * a.length)];
+  const people = ['Asha Kulkarni', 'Ravi Shah', 'Maria Lopez', 'Bob Turner', 'Priya Nair', 'Carlos Mendez'];
+  const cities = { 'United States': ['Newark, NJ', 'Edison, NJ', 'Secaucus, NJ', 'Miami, FL', 'Doral, FL', 'Houston, TX', 'Charlotte, NC', 'Atlanta, GA'] };
+  const iso = d => d.toISOString();
+  const orgs = [];
+  CUSTOMERS.forEach((name, i) => { const [city, st] = pick(cities['United States']).split(', '); orgs.push({ name, types: ['CUSTOMER'], status: i < 24 ? 'Active' : 'Prospect', rating: 3 + Math.floor(rnd() * 3), owner: pick(people), city, state: st, country: 'United States', terms: pick(['Due on receipt', 'Net 15', 'Net 30']), modes: ['FCL', 'AIR'], email: 'shipping@' + name.toLowerCase().replace(/[^a-z]/g, '').slice(0, 14) + '.example', contacts: [{ id: 'c1', name: pick(['John Miller', 'Sarah Chen', 'Ahmed Khan', 'Laura Gomez', 'David Park', 'Nina Shah']), title: 'Logistics Manager', email: 'logistics@' + name.toLowerCase().replace(/[^a-z]/g, '').slice(0, 14) + '.example', primary: true }] }); });
+  const V = [['MSC Mediterranean Shipping', 'CARRIER', 'Geneva', 'Switzerland'], ['Maersk Line', 'CARRIER', 'Copenhagen', 'Denmark'], ['CMA CGM', 'CARRIER', 'Marseille', 'France'], ['Hapag-Lloyd', 'CARRIER', 'Hamburg', 'Germany'], ['Emirates SkyCargo', 'AIRLINE', 'Dubai', 'United Arab Emirates'], ['Qatar Airways Cargo', 'AIRLINE', 'Doha', 'Qatar'], ['Grimaldi Lines', 'CARRIER', 'Naples', 'Italy'],
+    ['Garden State Trucking', 'TRUCKER', 'Elizabeth, NJ', 'United States'], ['Lone Star Drayage', 'TRUCKER', 'Houston, TX', 'United States'], ['Sunshine Cartage', 'TRUCKER', 'Miami, FL', 'United States'], ['Port Newark CFS', 'WAREHOUSE', 'Newark, NJ', 'United States'], ['Gulf Agency Dubai', 'AGENT', 'Dubai', 'United Arab Emirates'], ['Mumbai Freight Partners', 'AGENT', 'Mumbai', 'India'],
+    ['Lagos Clearing & Forwarding', 'AGENT', 'Lagos', 'Nigeria'], ['Santos Logistica', 'AGENT', 'Santos', 'Brazil'], ['Atlantic Customs Brokers', 'BROKER', 'Jamaica, NY', 'United States'], ['Harbor Marine Insurance', 'INSURER', 'New York, NY', 'United States'], ['ECU Worldwide', 'NVOCC', 'Edison, NJ', 'United States']];
+  V.forEach(([name, t, cityst, country], i) => { const [city, st] = cityst.split(', '); const exp = new Date(); exp.setDate(exp.getDate() + (i % 5 === 0 ? 20 : i % 7 === 0 ? -10 : 200)); orgs.push({ name, types: [t], status: 'Active', rating: 3 + Math.floor(rnd() * 3), owner: pick(people), city, state: st || null, country, modes: t === 'AIRLINE' ? ['AIR'] : ['FCL', 'LCL'], comp: ['TRUCKER', 'WAREHOUSE', 'BROKER'].includes(t) ? { insurance_exp: exp.toISOString().slice(0, 10), insurance_amount: 1000000, w9: true, ctpat: rnd() < 0.6 } : {}, contacts: [{ id: 'c1', name: pick(['Ops Desk', 'Pricing Team', 'Customer Service']), email: 'ops@' + name.toLowerCase().replace(/[^a-z]/g, '').slice(0, 14) + '.example', primary: true }] }); });
+  orgs.forEach((o, i) => { o.id = 'demo-org-' + (i + 1); o.acts = Array.from({ length: 2 + Math.floor(rnd() * 5) }, (_, k) => { const d = new Date(); d.setDate(d.getDate() - Math.floor(rnd() * 120)); const t = pick(['Call', 'Email', 'Meeting', 'Note', 'Task']); return { id: 'a' + k, type: t, subject: t === 'Task' ? pick(['Send rate sheet', 'Renew insurance certificate', 'Follow up on quote', 'Collect W-9']) : pick(['Rate request', 'Booking follow-up', 'Service review', 'Quarterly business review', 'New lane enquiry']), at: iso(d), due: t === 'Task' ? iso(new Date(d.getTime() + 7 * 864e5)).slice(0, 10) : null, done: t !== 'Task' || rnd() < 0.7, by: o.owner }; }); o.created = iso(new Date(Date.now() - (30 + Math.floor(rnd() * 300)) * 864e5)); });
+  const srv = await new Promise(ok => { const s = http.createServer(app).listen(0, '127.0.0.1', () => ok(s)); });
+  try {
+    let c = ''; const api = async (m, p, b) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${p}`, { method: m, headers: { 'Content-Type': 'application/json', Cookie: c }, body: JSON.stringify(b) }); const sc = r.headers.get('set-cookie'); if (sc) c = sc.split(';')[0]; if (!r.ok) throw new Error(p + ' ' + r.status); return r.json(); };
+    await api('POST', '/api/auth/login', { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD });
+    await api('POST', '/api/crm/orgs/bulk', { records: orgs, versions: {} });
+    await pool.sys(`INSERT INTO mgl.app_setting (key, value) VALUES ('demo_crm_v1', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify({ at: new Date().toISOString(), orgs: orgs.length })]);
+    console.log('Demo data: CRM ready (' + orgs.length + ' companies)');
+  } finally { srv.close(); }
+}
+module.exports = { seed, seedBulk, seedCrm, PEOPLE, PW, DOMAIN: D };
