@@ -911,6 +911,7 @@ app.ready = () => READY || (READY = (async () => {
   const made = await require('./auth').ensureAdmin(pool, process.env.ADMIN_EMAIL, process.env.ADMIN_NAME, process.env.ADMIN_PASSWORD).catch(e => { console.error(e.message); return null; });
   if (made) console.log('Created first Management user ' + made + ' — remove ADMIN_PASSWORD from .env now');
   if (process.env.DEMO_SEED === '1') await require('./demo-seed').seed(app, pool).catch(e => console.error('Demo data:', e.message));
+  if (process.env.DEMO_SEED === '1') await require('./demo-seed').seedBulk(app, pool).catch(e => console.error('Demo data (bulk):', e.message));
 })().catch(e => { READY = null; throw e; }));
 module.exports = app;
 if (require.main === module) app.ready().then(() => { app.listen(PORT, () => console.log(`MGL Operations on http://localhost:${PORT}  (sign in at /login.html · portal / · Quotation /quotation.html , Booking at /booking.html , CRM at /crm.html , Dock Receipt at /doc-receipt.html , Dashboard at /dashboard.html , Documentation at /documentation.html , Invoice at /invoice.html , API at /api)`)); }).catch(e => { console.error(e.message); process.exit(1); });

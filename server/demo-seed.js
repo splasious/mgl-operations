@@ -83,4 +83,95 @@ async function seed(app, pool) {
     console.log('Demo data: ready');
   } finally { srv.close(); }
 }
-module.exports = { seed, PEOPLE, PW, DOMAIN: D };
+
+/* ---------- management-reporting volume: 101 shipments over 12 months (runs once, marker in app_setting) ---------- */
+const BULK = { FCL: 50, OOG: 8, BB: 2, AIR: 30, RORO: 5, LCL: 6 };
+const LANES = {
+  FCL: [['Newark, NJ', 'Jebel Ali, UAE'], ['Newark, NJ', 'Nhava Sheva, India'], ['Savannah, GA', 'Rotterdam, Netherlands'], ['Houston, TX', 'Santos, Brazil'], ['Miami, FL', 'Cartagena, Colombia'], ['Newark, NJ', 'Lagos (Apapa), Nigeria'], ['Savannah, GA', 'Mombasa, Kenya'], ['Newark, NJ', 'Karachi, Pakistan'], ['Charleston, SC', 'Jeddah, Saudi Arabia'], ['Norfolk, VA', 'Hamburg, Germany'], ['Savannah, GA', 'Busan, South Korea'], ['Houston, TX', 'Ho Chi Minh City, Vietnam'], ['Newark, NJ', 'Tema, Ghana'], ['Miami, FL', 'Callao, Peru'], ['Houston, TX', 'Manzanillo, Mexico'], ['Newark, NJ', 'Chittagong, Bangladesh'], ['Charleston, SC', 'Felixstowe, United Kingdom'], ['Savannah, GA', 'Port Klang, Malaysia']],
+  OOG: [['Houston, TX', 'Dammam, Saudi Arabia'], ['Savannah, GA', 'Santos, Brazil'], ['Newark, NJ', 'Jebel Ali, UAE'], ['Baltimore, MD', 'Lagos (Tin Can), Nigeria'], ['Charleston, SC', 'Mundra, India']],
+  BB: [['Houston, TX', 'Santos, Brazil'], ['Houston, TX', 'Jebel Ali, UAE']],
+  AIR: [['New York (JFK)', 'Dubai (DXB), UAE'], ['New York (JFK)', 'Mumbai (BOM), India'], ['Miami (MIA)', 'Bogota (BOG), Colombia'], ['Chicago (ORD)', 'Frankfurt (FRA), Germany'], ['Houston (IAH)', 'Lagos (LOS), Nigeria'], ['New York (JFK)', 'Delhi (DEL), India'], ['Miami (MIA)', 'Sao Paulo (GRU), Brazil'], ['Atlanta (ATL)', 'Johannesburg (JNB), South Africa'], ['Los Angeles (LAX)', 'Singapore (SIN)'], ['New York (JFK)', 'London (LHR), United Kingdom'], ['Chicago (ORD)', 'Tokyo (NRT), Japan'], ['Newark (EWR)', 'Riyadh (RUH), Saudi Arabia']],
+  RORO: [['Baltimore, MD', 'Cotonou, Benin'], ['Jacksonville, FL', 'Lagos (Tin Can), Nigeria'], ['Baltimore, MD', 'Jebel Ali, UAE'], ['Newark, NJ', 'Tema, Ghana'], ['Jacksonville, FL', 'Bremerhaven, Germany']],
+  LCL: [['Newark, NJ', 'Chennai, India'], ['Miami, FL', 'Santo Domingo, Dominican Republic'], ['Newark, NJ', 'Dubai (Jebel Ali), UAE'], ['Miami, FL', 'Kingston, Jamaica'], ['Houston, TX', 'Lima (Callao), Peru'], ['Newark, NJ', 'Karachi, Pakistan']]
+};
+const CARR = { FCL: ['MSC', 'Maersk', 'CMA CGM', 'Hapag-Lloyd', 'ONE', 'Evergreen', 'COSCO'], OOG: ['Maersk', 'Hapag-Lloyd', 'MSC'], BB: ['BBC Chartering', 'AAL Shipping'], AIR: ['Emirates SkyCargo', 'Qatar Airways Cargo', 'Lufthansa Cargo', 'Turkish Cargo', 'Atlas Air'], RORO: ['Grimaldi', 'Höegh Autoliners', 'Wallenius Wilhelmsen'], LCL: ['ECU Worldwide', 'Shipco Transport', 'Vanguard Logistics'] };
+const CUSTOMERS = ['Global Falcons Inc.', 'Sunrise Auto Traders', 'Gulf Trading Co.', 'Andes Machinery SA', 'Caribe Foods Inc', 'Atlas Medical Supply', 'Lone Star Motors', 'Brickell Electronics', 'Keystone Tires', 'Pan-American Steel', 'Coral Gables Pharma', 'Doral Wholesale', 'Delta Agro Export', 'Everglades Marine', 'Hudson Valley Paper', 'Liberty Auto Parts', 'Garden State Plastics', 'Bayonne Chemicals', 'Empire Textiles LLC', 'Patriot Machinery', 'Summit Medical Devices', 'Atlantic Solar Supply', 'Jersey Shore Seafood', 'Tri-State Electronics', 'Meridian Furniture', 'Northstar Heavy Equipment', 'Pacific Rim Traders', 'Horizon Pharma Export', 'Crescent Food Ingredients', 'Union Steel Products'];
+async function seedBulk(app, pool) {
+  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
+  if (!(await pool.sys("SELECT pg_try_advisory_lock(7342003) AS ok")).rows[0].ok) return;
+  if ((await pool.sys("SELECT 1 FROM mgl.app_setting WHERE key = 'demo_bulk_v1'")).rowCount) return;
+  if (!(await pool.sys('SELECT 1 FROM mgl.app_user WHERE lower(email) = $1', ['asha@' + D])).rowCount) return;
+  let seed = 20261128; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = a => a[Math.floor(rnd() * a.length)], between = (a, b) => a + rnd() * (b - a), r0 = v => Math.round(v), r2 = v => Math.round(v * 100) / 100;
+  const owners = ['asha', 'asha', 'ravi', 'ravi', 'director.mumbai', 'maria', 'maria', 'bob', 'director.miami', 'asha', 'maria', 'ravi'];
+  const jobs = []; let n = 0;
+  for (const [mode, count] of Object.entries(BULK)) for (let k = 0; k < count; k++) {
+    const ago = Math.floor(between(4, 360)), d = new Date(); d.setDate(d.getDate() - ago);
+    jobs.push({ mode, ago, year: d.getFullYear(), owner: owners[(n + k) % owners.length], n: n++ });
+  }
+  jobs.sort((a, b) => b.ago - a.ago);
+  const seqByYear = {};
+  jobs.forEach(j => { seqByYear[j.year] = (seqByYear[j.year] || 2000) + 1; j.ref = `MGL-${j.year}-${String(seqByYear[j.year]).padStart(5, '0')}`; });
+  const srv = await new Promise(ok => { const s = http.createServer(app).listen(0, '127.0.0.1', () => ok(s)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const mk = () => { let c = ''; return async (method, p, body) => { const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', Cookie: c }, body: body ? JSON.stringify(body) : undefined }); const sc = r.headers.get('set-cookie'); if (sc) c = sc.split(';')[0]; const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(`${method} ${p}: ${j.error || r.status}`); return j; }; };
+  try {
+    console.log('Demo data: adding 101 reporting shipments…');
+    const as = {}; for (const [, user] of PEOPLE) { as[user] = mk(); await as[user]('POST', '/api/auth/login', { email: `${user}@${D}`, password: PW }); }
+    const one = async j => {
+      const api = as[j.owner], mode = j.mode, [pol, pod] = pick(LANES[mode]), carrier = pick(CARR[mode]), client = pick(CUSTOMERS), date = day(-j.ago);
+      let equipment = [], lines = [], kg = 0, vol = '', units = 0;
+      const L = (code, sec, desc, basis, q, sell, buy) => lines.push({ code, sec, desc, basis, qty: String(q), sell: String(r2(sell)), buy: String(r2(buy)), cur: 'USD', _q: q });
+      if (mode === 'FCL') {
+        const eq = rnd() < 0.7 ? '40HC' : '20GP', q = rnd() < 0.55 ? 1 : rnd() < 0.7 ? 2 : rnd() < 0.8 ? 3 : 4; equipment = [{ qty: q, type: EQ[eq] }]; kg = q * r0(between(9000, 22000));
+        const P = Math.max(250, between(500, 1100) + (rnd() - 0.5) * 300), pup = rnd() < 0.5;
+        const ofrBuy = eq === '40HC' ? between(1600, 4600) : between(1100, 3200), other = 90 + (pup ? 130 * q : 0);
+        L('OFR', 'F', 'Ocean freight', 'Per container', q, ofrBuy + Math.max(40, (P - other) / q), ofrBuy);
+        L('OTHC', 'O', 'Origin terminal handling', 'Per container', q, 395, 395);
+        L('DOC', 'O', 'Export documentation & AES filing', 'Per shipment', 1, 125, 35);
+        if (pup) L('PUP', 'O', 'Pick-up trucking to port', 'Per container', q, 650, 520);
+      } else if (mode === 'OOG') {
+        equipment = [{ qty: rnd() < 0.7 ? 1 : 2, type: rnd() < 0.5 ? "40' Flat Rack (40FR)" : "40' Open Top (40OT)" }]; const q = equipment[0].qty; kg = q * r0(between(15000, 30000));
+        const buy = between(5200, 9800), P = between(1800, 3600) / q; L('OFR', 'F', 'Ocean freight — out of gauge', 'Per container', q, buy + P, buy); L('LASH', 'O', 'Lashing, securing & survey', 'Per shipment', 1, 950, 640);
+      } else if (mode === 'BB') {
+        kg = r0(between(60000, 140000)); const wm = r0(kg / 1000 * 1.3), buy = between(85, 140); L('OFR', 'F', 'Breakbulk ocean freight', 'Per W/M', wm, buy + between(40, 70), buy); L('STEV', 'O', 'Stevedoring & port charges', 'Per shipment', 1, 3200, 2600);
+      } else if (mode === 'AIR') {
+        kg = r0(between(180, 2400)); const buy = between(2.1, 4.2), mrg = between(0.18, 0.42); L('AFR', 'F', 'Air freight (chargeable weight)', 'Per KG', kg, buy + mrg, buy); L('SCR', 'O', 'Security screening & handling', 'Per shipment', 1, 145, 95); L('AWB', 'O', 'Air waybill & documentation', 'Per shipment', 1, 95, 25);
+      } else if (mode === 'RORO') {
+        units = 1 + Math.floor(rnd() * 4); equipment = []; kg = units * 1900; const buy = between(1100, 1750); L('OFR', 'F', 'RoRo ocean freight per vehicle', 'Per unit', units, buy + between(180, 360), buy); L('TITL', 'O', 'Title validation & export docs', 'Per shipment', 1, 175, 60);
+      } else if (mode === 'LCL') {
+        const wm = r0(between(3, 16)); vol = String(wm); kg = wm * 450; const buy = between(55, 95); L('OFR', 'F', 'LCL ocean freight', 'Per W/M', wm, buy + between(14, 26), buy); L('CFS', 'O', 'CFS receiving & handling', 'Per W/M', wm, 18, 14); L('DOC', 'O', 'Export documentation & AES filing', 'Per shipment', 1, 125, 35);
+      }
+      const sell = r2(lines.reduce((a, l) => a + l._q * +l.sell, 0)), buy = r2(lines.reduce((a, l) => a + l._q * +l.buy, 0)), profit = r2(sell - buy);
+      const status = j.ago < 8 ? (rnd() < 0.5 ? 'Draft' : 'Sent') : rnd() < 0.7 ? 'Accepted' : rnd() < 0.55 ? 'Rejected' : 'Sent';
+      const teu = equipment.reduce((a, e) => a + e.qty * (/^20/.test(e.type) ? 1 : 2), 0);
+      const quote = { date, valid: day(-j.ago + 21), mode, pol, pod, carrier, currency: 'USD', status, sales: PEOPLE.find(p => p[1] === j.owner)[0], gross: String(kg), vol, pcs: units ? String(units) : '', equipment, commodity: pick(['General cargo', 'Machinery & parts', 'Auto parts', 'Foodstuff', 'Pharmaceuticals', 'Electronics', 'Building materials', 'Textiles', 'Chemicals (non-DG)']), transit: String(mode === 'AIR' ? 3 : r0(between(14, 42))), charges: lines.map(({ _q, ...l }) => l), rev: 1, revs: [] };
+      await api('PUT', '/api/quotations/' + j.ref, { force: true, record: { ref: j.ref, client: { company: client, contact: 'Accounts', email: 'accounts@example.com', country: pod.split(',').pop().trim() }, quote },
+        calc: { sell, buy, profit, margin: r2(profit / sell * 100), sellUSD: sell, profitUSD: profit, teu, chargeable: mode === 'AIR' ? kg : null, lines: lines.map(l => ({ qty: l._q, auto: false, amtBuy: r2(l._q * +l.buy), amtSell: r2(l._q * +l.sell) })) } });
+      if (status !== 'Accepted') return;
+      const etd = day(-j.ago + 10), cid = carrier.toLowerCase().replace(/[^a-z]/g, '').slice(0, 12), bkg = (carrier.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()) + String(7000000 + j.n * 137);
+      const vessel = mode === 'AIR' ? pick(['EK 9902', 'QR 8101', 'LH 8401', 'TK 6302', '5Y 8121']) : pick(['MSC ANNA', 'MAERSK KENTUCKY', 'CMA CGM TIGRIS', 'SAVANNAH EXPRESS', 'ONE APUS', 'EVER GIVEN', 'GRANDE TEXAS', 'HOEGH TRIGGER', 'BBC ORINOCO']);
+      await api('PUT', '/api/bookings/' + j.ref, { force: true,
+        record: { ref: j.ref, status: 'Confirmed', form: { fwd_ref: j.ref, mode, pol, pod, shipper: client, consignee: 'Consignee c/o ' + pod.split(',')[0], commodity: quote.commodity, etd, containers: equipment, carriers: [cid] }, req: { [cid]: { status: 'Confirmed', channel: pick(['EMAIL', 'EMAIL', 'API', 'PORTAL']), sent_at: day(-j.ago + 1) + 'T10:00', resp_at: day(-j.ago + 1) + 'T' + String(11 + Math.floor(rnd() * 8)).padStart(2, '0') + ':30', bkg_no: bkg, vessel, etd } }, created: day(-j.ago + 1) },
+        summary: { status: 'Confirmed', mode, pol, pod, shipper: client, consignee: 'Consignee c/o ' + pod.split(',')[0], commodity: quote.commodity, etd, teu, units, gross_kg: kg, quote_no: j.ref + '-Q1', confirmed_carrier: carrier, carrier_booking_no: bkg,
+          requests: [{ carrierId: cid, carrierName: carrier, channel: 'EMAIL', status: 'Confirmed', sent_at: day(-j.ago + 1) + 'T10:00', resp_at: day(-j.ago + 1) + 'T15:30', bkg_no: bkg, vessel }] } });
+      if (j.ago < 18) return;
+      const idate = day(-j.ago + 12), terms = pick(['Due on receipt', 'Net 15', 'Net 30']), due = day(-j.ago + 12 + ({ 'Due on receipt': 0, 'Net 15': 15, 'Net 30': 30 })[terms]);
+      const paid = j.ago > 70 ? rnd() < 0.93 : j.ago > 40 ? rnd() < 0.6 : rnd() < 0.25, st = paid ? 'Paid' : 'Sent', no = j.ref.replace(/-/g, '');
+      const inv = { id: 'demo-inv-' + j.ref, inv_no: no, type: 'Invoice', status: st, ref: j.ref, date: idate, due, terms, currency: 'USD', tax_rate: 0,
+        bill_to: { company: client, contact: 'Accounts' }, ship_to: { company: 'Consignee c/o ' + pod.split(',')[0], place: pod }, ship: { mode, carrier, booking_no: bkg, pol, pod, etd, vessel, sales_rep: quote.sales },
+        lines: lines.map((l, k) => ({ id: 'l' + k, code: l.code, sec: l.sec, desc: l.desc, qty: l._q, rate: +l.sell, cost: +l.buy, cur: 'USD', amount: r2(l._q * +l.sell) })),
+        display: { mode: rnd() < 0.8 ? 'breakup' : 'lumpsum', qtyRate: true, ship: true, bank: true, sections: true }, recipients: [{ email: 'accounts@example.com', name: 'Accounts', role: 'to', on: true }], attachments: [], qb: {},
+        payments: paid ? [{ date: day(-j.ago + 12 + Math.floor(between(3, 38))), method: pick(['Wire transfer', 'ACH', 'Check']), ref: 'PMT-' + no.slice(-5), amount: sell }] : [], events: [{ status: st, at: new Date().toISOString(), note: 'Demo' }], sent_at: idate + 'T12:00:00Z',
+        totals: { subtotal: sell, tax: 0, total: sell, paid: paid ? sell : 0, balance: paid ? 0 : sell, cost: buy, profit }, total: sell, balance: paid ? 0 : sell };
+      await api('POST', '/api/invoices/bulk', { versions: {}, records: [inv] });
+    };
+    // run the people in parallel (each person's jobs in order)
+    const byOwner = {}; jobs.forEach(j => (byOwner[j.owner] = byOwner[j.owner] || []).push(j));
+    await Promise.all(Object.values(byOwner).map(async L => { for (const j of L) await one(j); }));
+    const adm = mk(); await adm('POST', '/api/auth/login', { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD });
+    await adm('PUT', '/api/mis/targets', { items: Array.from({ length: 15 }, (_, k) => { const d = new Date(); d.setMonth(d.getMonth() - 12 + k); const p = d.toISOString().slice(0, 7); return [['revenue', 38000], ['gp', 6500], ['margin', 15], ['win_rate', 65], ['bookings', 6]].map(([metric, value]) => ({ period: p, metric, value })); }).flat() });
+    await pool.sys(`INSERT INTO mgl.app_setting (key, value) VALUES ('demo_bulk_v1', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify({ at: new Date().toISOString(), shipments: jobs.length })]);
+    console.log('Demo data: reporting shipments ready');
+  } finally { srv.close(); }
+}
+module.exports = { seed, seedBulk, PEOPLE, PW, DOMAIN: D };
