@@ -1433,7 +1433,7 @@ function buildPDF(rec = R) {
   doc.autoTable({
     startY: y + 4, margin: { left: M, right: M, bottom: 60 }, theme: 'plain',
     head: [['Charge', 'Basis', 'Qty', 'Rate', `Amount (${qc})`]], body,
-    foot: [[{ content: `TOTAL (${qc})`, colSpan: 4, styles: { halign: 'right' } }, nfmt(t.sell)]],
+    foot: [[{ content: `TOTAL (${qc})`, colSpan: 4, styles: { halign: 'right' } }, nfmt(t.sell)]], showFoot: 'lastPage',
     styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 5, bottom: 5, left: 6, right: 6 }, textColor: NAVY, lineColor: LINE, lineWidth: { bottom: 0.5 } },
     headStyles: { fillColor: BLUE, textColor: 255, fontStyle: 'bold', fontSize: 8.5, lineWidth: 0 },
     footStyles: { fillColor: [230, 239, 248], textColor: NAVY, fontStyle: 'bold', fontSize: 11, lineWidth: 0 },
