@@ -262,3 +262,12 @@ body.wide .aside{display:none}body.wide .layout{grid-template-columns:196px minm
 .opt-tot b{font-size:14px}.opt-tot .neg{color:var(--bad,#c62828)}.opt-tot .sp{flex:1}
 
 .sugbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border:1px solid var(--accent);background:var(--accent-soft,#eaf2fb);border-radius:10px;font-size:13px}.sugbar .sp{flex:1}.sugbar b{color:var(--accent)}
+
+.opt-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-14px -14px 12px;padding:10px 14px;border-radius:11px 11px 0 0;background:var(--field);border-bottom:1px solid var(--border)}
+.opt.main .opt-bar{background:var(--accent);color:#fff}.opt.main .opt-bar .opt-badge{background:rgba(255,255,255,.18);color:#fff}
+.opt-bar .opt-name{font-size:15px}.opt-bar .sp{flex:1}.opt-sum{font-size:13px;font-weight:600;white-space:nowrap}.opt-sum .neg{color:#ffb4b4}.opt:not(.main) .opt-sum .neg{color:var(--bad,#c62828)}
+.opt.main .opt-bar .btn{background:#fff}
+.opt-sub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 8px;padding-top:10px;border-top:1px dashed var(--border);font-weight:700;font-size:13.5px}
+.opt-sub .sp{flex:1}.opt .tw{margin:0}
+.opt.client .int{display:none}
+.sail th:nth-child(3){width:12%}
