@@ -147,8 +147,9 @@ function blank(ref) {
 const apiOn = () => S.storage?.mode === 'api' && !!(S.storage.url || '').trim();
 const apiBase = () => (S.storage.url || '').trim().replace(/\/+$/, '').replace(/\/api$/, '');
 function hdrs(auth) { const h = { 'Content-Type': 'application/json' }; if (apiOn() && S.storage.key) h['X-API-Key'] = S.storage.key; if (S.storage.user) h['X-User'] = S.storage.user; if (auth) h.Authorization = auth; return h; }
+let UNLOADING = false;
 async function api(method, path, body) {
-  const r = await fetch(apiBase() + '/api' + path, { method, headers: hdrs(), body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(apiBase() + '/api' + path, { method, headers: hdrs(), body: body ? JSON.stringify(body) : undefined, keepalive: UNLOADING });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; e.data = j; throw e; }
   return j;
@@ -168,27 +169,36 @@ function setStatus() {
   else el.innerHTML = `<b>●</b> Saved to PostgreSQL ${tm}`;
 }
 function persistLocal() { LS.set('mgl_files', FILES); LS.set('mgl_versions', VERS); LS.set('mgl_pending', [...PENDING]); }
+const DIRTY = {}; let flushAgain = false;   // DIRTY counts edits per quote, so an edit made during an upload is sent too
 function save(now) {
-  clearTimeout(saveT);
-  const go = () => { if (!R) return; R.updated = new Date().toISOString(); FILES[R.ref] = R; if (apiOn()) PENDING.add(R.ref); persistLocal(); LS.set('mgl_last', R.ref); setStatus(); refreshLists(); if (apiOn()) flush(); };
+  clearTimeout(saveT); saveT = null;
+  const go = () => { saveT = null; if (!R) return; DIRTY[R.ref] = (DIRTY[R.ref] || 0) + 1; R.updated = new Date().toISOString(); FILES[R.ref] = R; if (apiOn()) PENDING.add(R.ref); persistLocal(); LS.set('mgl_last', R.ref); setStatus(); refreshLists(); if (apiOn()) flush(); };
   now ? go() : (saveT = setTimeout(go, 400));
+  save.go = go;
 }
+/* leaving the page: write any edit still waiting and send it with keepalive so it is not lost */
+function flushOnLeave() { if (!R) return; if (saveT) { clearTimeout(saveT); save.go?.(); } if (apiOn() && PENDING.size) { UNLOADING = true; flush(); } }
+window.addEventListener('pagehide', flushOnLeave);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushOnLeave(); else UNLOADING = false; });
 async function flush(force = false) {
-  if (!apiOn() || flushing || !PENDING.size) return;
-  flushing = true; clearTimeout(flushT);
+  if (!apiOn() || !PENDING.size) return;
+  if (flushing) { flushAgain = true; return; }
+  flushing = true; flushAgain = false; clearTimeout(flushT);
   try {
     for (const ref of [...PENDING]) {
       const rec = FILES[ref]; if (!rec) { PENDING.delete(ref); continue; }
+      const mark = DIRTY[ref];
       try {
         const r = await api('PUT', '/quotations/' + encodeURIComponent(ref), { record: rec, calc: calcFor(rec), version: VERS[ref] ?? null, force });
-        VERS[ref] = r.version; PENDING.delete(ref); online = true;
+        VERS[ref] = r.version; online = true;
+        if (DIRTY[ref] === mark) PENDING.delete(ref); else flushAgain = true;   // edited while uploading -> send again
       } catch (e) {
         if (e.status === 409) { PENDING.delete(ref); conflict(ref, e.data); continue; }
         if (e.status && e.status < 500) { PENDING.delete(ref); toast(`Server rejected ${ref}: ${e.message}`, 'err'); continue; }
         online = false; break;
       }
     }
-  } finally { flushing = false; persistLocal(); setStatus(); if (PENDING.size) flushT = setTimeout(() => flush(), 30000); }
+  } finally { flushing = false; persistLocal(); setStatus(); if (PENDING.size) { if (flushAgain && online !== false) { flushAgain = false; flushT = setTimeout(() => flush(), 50); } else flushT = setTimeout(() => flush(), 30000); } }
 }
 function conflict(ref, data) {
   modal('Changed by someone else', `<p><b class="mono">${esc(ref)}</b> was updated on the server by another user after you opened it.</p><p class="hint">Choose which version to keep. The other one is not lost — revisions and the audit log stay in PostgreSQL.</p>`,
@@ -346,6 +356,27 @@ function optTotHTML(i) {
   const q = R.quote, qc = q.currency, pr = optPriced(q, i), t = pr ? totalsOf(optCharges(q, i)) : null, o = q.options?.[i] || {};
   return `<div class="opt-tot">${pr && t.sell ? `<span>Total <b>${money(t.sell, qc)}</b></span><span>Origin ${money(t.O.sell, qc)} · Freight ${money(t.F.sell, qc)} · Destination ${money(t.D.sell, qc)}</span><span class="int ${t.profit < 0 ? 'neg' : ''}">Profit ${money(t.profit, qc)} · ${t.margin}%</span>` : `<span class="hint">${o.rate ? 'Old rate note: ' + esc(o.rate) + ' — ' : ''}Charges not priced yet for this ${q.mode === 'AIR' ? 'airline' : 'carrier'}.</span>`}<span class="sp"></span><button type="button" class="btn btn-s" data-act="chg-edit">${i ? 'Edit this carrier’s charges →' : 'Edit charges →'}</button></div>`;
 }
+/* Door pick-up / delivery in the service scope -> offer the trucking lines (on every carrier option that has charges) */
+function scopeNeeds() {
+  const q = R.quote; if (isTruck(q)) return { add: [], drop: [] };
+  const doorO = /^Door/i.test(q.scope || ''), doorD = /to Door/i.test(q.scope || ''), imp = isImp(q);
+  const want = [...(doorO ? ['PUP'] : []), ...(doorD ? ['DEL'] : []), ...(doorD && !imp ? ['CCI'] : [])];
+  const unwanted = [...(!doorO ? ['PUP'] : []), ...(!doorD ? ['DEL'] : []), ...(!doorD && !imp ? ['CCI'] : [])];
+  const sets = [q.charges || [], ...(q.options || []).slice(1).filter(o => Array.isArray(o.charges)).map(o => o.charges)];
+  return { add: want.filter(c => sets.some(a => !a.some(r => r.code === c))), drop: unwanted.filter(c => sets.some(a => a.some(r => r.code === c))), sets };
+}
+function scopeChanged() {
+  const el = $('#scope-sug'), n = scopeNeeds(), nm = c => CCM[c]?.name || c;
+  // empty (unpriced) lines that no longer fit the scope are removed quietly
+  if (n.drop.length) n.sets.forEach(a => { for (let k = a.length - 1; k >= 0; k--) if (n.drop.includes(a[k].code) && !num(a[k].sell) && !num(a[k].buy)) a.splice(k, 1); });
+  const n2 = scopeNeeds(), multi = (R.quote.options || []).filter((o, i) => i && Array.isArray(o.charges)).length;
+  if (!n2.add.length && !n2.drop.length) { el.hidden = true; renderCharges(); return; }
+  el.hidden = false;
+  el.innerHTML = n2.add.length
+    ? `<span>🚚 <b>${esc(R.quote.scope)}</b> — add ${n2.add.map(c => `<b>${esc(nm(c))}</b>`).join(' and ')} to the charges${multi ? ` of all ${multi + 1} carrier options` : ''}?</span><span class="sp"></span><button type="button" class="btn btn-p btn-s" data-act="scope-add">＋ Add to quote</button><button type="button" class="btn btn-s" data-act="scope-no">Not now</button>`
+    : `<span>Scope is now <b>${esc(R.quote.scope)}</b> but the quote still has priced ${n2.drop.map(c => `<b>${esc(nm(c))}</b>`).join(' and ')}.</span><span class="sp"></span><button type="button" class="btn btn-s" data-act="scope-drop">Remove ${n2.drop.length > 1 ? 'them' : 'it'}</button><button type="button" class="btn btn-s" data-act="scope-no">Keep</button>`;
+  renderCharges();
+}
 function syncMainOpt() { const q = R.quote, o = optsOf(q)[0]; q.carrier = o.carrier || ''; q.transit = o.transit || ''; q.free_d = o.free_d || ''; ['carrier', 'transit', 'free_d'].forEach(k => { const e = $(`[data-b="quote.${k}"]`); if (e && e.value !== q[k]) e.value = q[k]; }); }
 function renderMetrics() {
   const x = metrics(), m = x.m, cells = [];
@@ -443,7 +474,7 @@ function renderAll() {
 }
 function load(ref) {
   if (!FILES[ref]) return toast('MGL Ref not found', 'err');
-  CHG = 0; R = FILES[ref]; R.client ||= {}; R.quote.charges ||= []; R.quote.terms ||= []; R.quote.revs ||= [];
+  CHG = 0; if ($('#scope-sug')) $('#scope-sug').hidden = true; R = FILES[ref]; R.client ||= {}; R.quote.charges ||= []; R.quote.terms ||= []; R.quote.revs ||= [];
   LS.set('mgl_last', ref); renderAll(); $('#saved').textContent = 'Opened ' + ref;
 }
 function refreshLists() {
@@ -1072,6 +1103,7 @@ document.addEventListener('input', e => {
     const p = el.dataset.b;
     if (/^quote\.(gross|vol|pcs|miles)$/.test(p)) { renderMetrics(); updCharges(); }
     if (p === 'quote.currency') renderCharges();
+    if (p === 'quote.scope') scopeChanged();
     if (['quote.carrier', 'quote.transit', 'quote.free_d'].includes(p) && !isTruck(R.quote)) { const k = p.slice(6), o = optsOf(R.quote)[0]; o[k] = el.value; const e = $(`[data-oi="0"] [data-o="${k}"]`); if (e && e !== el) e.value = el.value; }
     renderSummary(); renderStages(); save(); }
   if (el.dataset.o || el.dataset.sl) { const oi = +el.closest('[data-oi]').dataset.oi, o = optsOf(R.quote)[oi];
@@ -1121,6 +1153,10 @@ document.addEventListener('click', async e => {
     case 'copyref': copy(R.ref); break;
     case 'revise': { const snap = clone(R.quote); delete snap.revs; R.quote.revs = [...(R.quote.revs || []), { ...snap, archived: new Date().toISOString() }]; R.quote.rev = (R.quote.rev || 1) + 1; R.quote.status = 'Draft'; R.quote.date = today(); R.quote.valid = addDays(today(), num(S.validity[R.quote.mode]) || 14); R.quote.qb_est_id = ''; R.quote.sent_at = ''; R.quote.sent_log = []; save(true); renderAll(); toast(`Revision ${qno()} created — ${R.ref}-Q${R.quote.rev - 1} kept in history`, 'ok'); break; }
     case 'add-eq': R.quote.equipment.push({ qty: 1, type: MODES[R.quote.mode].eq[0] }); renderEq(); renderMetrics(); updCharges(); renderSummary(); save(); break;
+    case 'scope-add': { const n = scopeNeeds(); let k = 0; n.sets.forEach(a => { n.add.forEach(c => { if (!a.some(r => r.code === c)) { a.push(newLine(c)); k++; } }); a.sort((x, y) => 'OFD'.indexOf(x.sec) - 'OFD'.indexOf(y.sec)); });
+      $('#scope-sug').hidden = true; renderCharges(); renderOpts(); renderSummary(); renderStages(); save(); toast(`Added ${k} line(s) — enter the buy and sell rates under Charges`, 'ok'); $('#c-charges').scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
+    case 'scope-drop': { const n = scopeNeeds(); n.sets.forEach(a => { for (let k = a.length - 1; k >= 0; k--) if (n.drop.includes(a[k].code)) a.splice(k, 1); }); $('#scope-sug').hidden = true; renderCharges(); renderOpts(); renderSummary(); renderStages(); save(); break; }
+    case 'scope-no': $('#scope-sug').hidden = true; break;
     case 'opt-add': { const O = optsOf(R.quote); if (O.length >= MAX_OPT) break; O.push({ carrier: '', service: '', transit: '', free_d: '', note: '', sailings: [blankSail(), blankSail()], charges: clone(R.quote.charges || []) }); renderOpts(); renderCharges(); save(); toast('Option added with a copy of option 1’s charges — update the rates that differ for this carrier', 'ok'); $(`[data-oi="${O.length - 1}"] [data-o=carrier]`)?.focus(); break; }
     case 'opt-rm': { const i = +b.closest('[data-oi]').dataset.oi; const O = optsOf(R.quote); if (i > 0 && (!(O[i].carrier || O[i].sailings.some(sailFilled)) || confirm(`Remove option ${i + 1}${O[i].carrier ? ' (' + O[i].carrier + ')' : ''} and its charges?`))) { O.splice(i, 1); if (CHG >= i) CHG = Math.max(0, CHG - (CHG === i ? CHG : 1)); renderOpts(); renderCharges(); renderSummary(); save(); } break; }
     case 'opt-up': { const i = +b.closest('[data-oi]').dataset.oi, O = optsOf(R.quote); if (i > 1) { [O[i - 1], O[i]] = [O[i], O[i - 1]]; if (CHG === i) CHG--; else if (CHG === i - 1) CHG++; renderOpts(); renderCharges(); save(); } break; }

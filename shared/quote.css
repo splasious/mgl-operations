@@ -260,3 +260,5 @@ body.wide .aside{display:none}body.wide .layout{grid-template-columns:196px minm
 .chgtabs button.on{background:var(--card);color:var(--accent);box-shadow:0 1px 3px rgba(15,30,61,.12)}
 .opt-tot{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:8px 0 4px;padding:9px 12px;border-radius:8px;background:var(--field);font-size:13px}
 .opt-tot b{font-size:14px}.opt-tot .neg{color:var(--bad,#c62828)}.opt-tot .sp{flex:1}
+
+.sugbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border:1px solid var(--accent);background:var(--accent-soft,#eaf2fb);border-radius:10px;font-size:13px}.sugbar .sp{flex:1}.sugbar b{color:var(--accent)}

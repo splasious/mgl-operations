@@ -79,7 +79,8 @@ quote = f'''
 {f('Service scope', 'quote.scope', opts=[])}
 {f('Incoterm', 'quote.incoterm', opts=INCO, cls='not-tr')}
 {f('Named place (Incoterm)', 'quote.inco_place', ph='e.g. Miami, FL', cls='not-tr')}
-</div></section>
+</div>
+<div class="sugbar" id="scope-sug" role="status" hidden></div></section>
 
 <section class="card" id="c-route"><h2><span class="num">4</span>Routing &amp; service</h2>
 <div class="g g4">
