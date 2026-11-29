@@ -170,6 +170,18 @@ function setup(app, pool, { mailer, publicDir }) {
 
   /* ---- signed-in routes ---- */
   app.get('/api/auth/me', (req, res) => res.json({ me: meJson(req.auth), idle_minutes: IDLE_MIN }));
+  /* personal preferences of the signed-in user (e.g. booking carrier order / hidden carriers) */
+  app.get('/api/auth/prefs/:key', async (req, res, next) => {
+    try { if (!/^[a-z0-9_.-]{1,40}$/.test(req.params.key)) return res.status(400).json({ error: 'Bad key' });
+      const r = await pool.sys('SELECT value FROM mgl.user_pref WHERE user_id = $1 AND key = $2', [req.auth.id, req.params.key]);
+      res.json({ value: r.rows[0]?.value ?? null }); } catch (e) { next(e); }
+  });
+  app.put('/api/auth/prefs/:key', async (req, res, next) => {
+    try { if (!/^[a-z0-9_.-]{1,40}$/.test(req.params.key)) return res.status(400).json({ error: 'Bad key' });
+      const v = req.body?.value; if (v === undefined || typeof v !== 'object' || JSON.stringify(v).length > 20000) return res.status(400).json({ error: 'Preference value must be a JSON object under 20 KB' });
+      await pool.sys('INSERT INTO mgl.user_pref (user_id, key, value) VALUES ($1, $2, $3) ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()', [req.auth.id, req.params.key, JSON.stringify(v)]);
+      res.json({ ok: true }); } catch (e) { next(e); }
+  });
   app.post('/api/auth/password', async (req, res) => {
     const { current, password } = req.body || {}, bad = pwProblem(password); if (bad) return res.status(400).json({ error: bad });
     const u = (await pool.sys('SELECT pass_hash FROM mgl.app_user WHERE id = $1', [req.auth.id])).rows[0];

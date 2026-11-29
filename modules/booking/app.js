@@ -479,10 +479,26 @@ function reportPayload() { const rows = regFiltered(), K = kpis(rows), SC = scor
   return { period: { from: $('#rfrom').value || null, to: $('#rto').value || null, mode: $('#rmode').value || 'all' }, kpis: K, scorecard: SC.map(({ hrs, ...s }) => s), lanes: LN.slice(0, 20).map(({ carriers, ...l }) => l), builtInInsights: insights(rows, K, SC, LN), bookings: rows.slice(0, 300).map(r => ({ ref: r.ref, created: r.created, mode: r.mode, lane: r.lane, status: r.status, carrier: r.carrier, respH: r.respH, ageH: r.ageH, teu: r.teu })) }; }
 
 /* ======================= carriers view ======================= */
+/* ---- personal carrier list (order + hidden), saved per user on the server ---- */
+const PREF_KEY = 'mgl_carrier_pref:' + (window.MGL_ME?.id || 'local');
+let CPREF = LS.get(PREF_KEY, { order: [], hidden: [] });
+function effOrder() { return MGL.sortedCarriers().map(c => c.id); }
+function applyCarrierPref(push = true) {
+  LS.set(PREF_KEY, CPREF); MGL.setCarrierPref(CPREF); loading = true; MGL.rerenderCarriers(); if (R) MGL.fill(R.form); loading = false; renderCarriersView();
+  if (push && apiOn()) api('PUT', '/auth/prefs/booking_carriers', { value: CPREF }).catch(e => toast('Could not save your carrier list: ' + e.message, 'err'));
+}
+function moveCarrier(id, dir) {
+  const md = $('#cmode').value, all = effOrder(), vis = all.filter(x => !md || CT.find(c => c.id === x)?.modes.includes(md));
+  const i = vis.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= vis.length) return;
+  const a = all.indexOf(id), b = all.indexOf(vis[j]); [all[a], all[b]] = [all[b], all[a]];
+  CPREF = { ...CPREF, order: all }; applyCarrierPref();
+}
 function renderCarriersView() {
-  const md = $('#cmode').value;
-  const list = CT.filter(c => !md || c.modes.includes(md));
-  $('#cbody').innerHTML = list.map(c => { const x = cfg(c.id); return `<tr data-cid="${esc(c.id)}"><td><b>${esc(c.name)}</b>${c.custom ? ' <span class="pill blue">custom</span>' : ''}<small class="hint" style="display:block">${esc(c.full)} · ${c.modes.map(m => MGL.MODES[m]?.label.split(' ')[0] || m).join(', ')}</small></td>
+  const md = $('#cmode').value, hid = new Set(CPREF.hidden);
+  const list = MGL.sortedCarriers().filter(c => !md || c.modes.includes(md));
+  const nh = list.filter(c => hid.has(c.id)).length;
+  $('#c-pref-note').innerHTML = `Your personal list${md ? ' for ' + esc(MGL.MODES[md]?.label || md) : ''}: <b>${list.length - nh}</b> shown, <b>${nh}</b> hidden. Use <b>↑ ↓</b> to set the order and <b>Shown / Hidden</b> to choose which tiles appear on your Booking Request. Only you see this order; booking emails and account details below are shared company-wide.`;
+  $('#cbody').innerHTML = list.map((c, k) => { const x = cfg(c.id), off = hid.has(c.id); return `<tr data-cid="${esc(c.id)}" class="${off ? 'c-off' : ''}"><td><div class="cfg-ord"><button type="button" data-act="c-up" title="Move up" aria-label="Move ${esc(c.name)} up" ${k ? '' : 'disabled'}>↑</button><button type="button" data-act="c-down" title="Move down" aria-label="Move ${esc(c.name)} down" ${k < list.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="cfg-vis${off ? ' off' : ''}" data-act="c-vis" aria-pressed="${!off}" title="${off ? 'Hidden on your booking screen — click to show' : 'Shown on your booking screen — click to hide'}">${off ? '🚫 Hidden' : '👁 Shown'}</button></div></td><td><b>${esc(c.name)}</b>${c.custom ? ' <span class="pill blue">custom</span>' : ''}<small class="hint" style="display:block">${esc(c.full)} · ${c.modes.map(m => MGL.MODES[m]?.label.split(' ')[0] || m).join(', ')}</small></td>
 <td><input class="tin" data-cc="email" value="${esc(x.email)}" placeholder="bookings@carrier.com"></td><td><select class="tin" data-cc="channel">${Object.entries(CHANNELS).map(([k, v]) => `<option value="${k}" ${k === (x.channel || 'EMAIL') ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
 <td><input class="tin" data-cc="account" value="${esc(x.account)}" placeholder="Customer / account code"></td><td><input class="tin" data-cc="contract" value="${esc(x.contract)}" placeholder="Contract / NAC no."></td><td><input class="tin" data-cc="portal" value="${esc(x.portal)}" placeholder="https://… portal"></td>
 <td>${c.custom ? `<button class="rm" data-act="c-del" title="Remove carrier">✕</button>` : ''}</td></tr>`; }).join('');
@@ -566,6 +582,11 @@ document.addEventListener('click', async e => {
       CUSTOM.push({ id, name, full: $('#nc-full').value.trim() || name, modes }); CFG[id] = { email: $('#nc-email').value.trim(), channel: $('#nc-ch').value };
       MGL.setCustomCarriers(allCustom()); saveCarriers(); loading = true; MGL.rerenderCarriers(); MGL.fill(R.form); loading = false; renderCarriersView(); ['nc-name', 'nc-full', 'nc-email'].forEach(i => $('#' + i).value = ''); if (apiOn()) pushCarriers().catch(() => {}); toast(`${name} added`, 'ok'); break; }
     case 'c-del': { const id = b.closest('[data-cid]').dataset.cid; CUSTOM = CUSTOM.filter(c => c.id !== id); MGL.setCustomCarriers(allCustom()); saveCarriers(); loading = true; MGL.rerenderCarriers(); MGL.fill(R.form); loading = false; renderCarriersView(); if (apiOn()) pushCarriers().catch(() => {}); break; }
+    case 'c-up': case 'c-down': moveCarrier(b.closest('[data-cid]').dataset.cid, b.dataset.act === 'c-up' ? -1 : 1); break;
+    case 'c-vis': { const id = b.closest('[data-cid]').dataset.cid, h = new Set(CPREF.hidden); h.has(id) ? h.delete(id) : h.add(id); CPREF = { ...CPREF, hidden: [...h] }; applyCarrierPref(); break; }
+    case 'c-showall': CPREF = { ...CPREF, hidden: CPREF.hidden.filter(id => { const md = $('#cmode').value; return md && !CT.find(c => c.id === id)?.modes.includes(md); }) }; applyCarrierPref(); break;
+    case 'c-hideall': { const md = $('#cmode').value, h = new Set(CPREF.hidden); CT.filter(c => !md || c.modes.includes(md)).forEach(c => h.add(c.id)); CPREF = { ...CPREF, hidden: [...h] }; applyCarrierPref(); break; }
+    case 'c-reset': if (confirm('Reset your carrier list to the standard order and show every carrier?')) { CPREF = { order: [], hidden: [] }; applyCarrierPref(); } break;
     case 'c-push': try { await pushCarriers(); toast('Carrier connections saved to server', 'ok'); } catch (x) { toast('Failed: ' + x.message, 'err'); } break;
     case 'st-test': if (!apiOn()) { toast('Choose PostgreSQL server and enter the API URL first', 'err'); break; } try { const h = await api('GET', '/health'); online = true; setStatus(); toast(`Connected ✓ — ${h.jobs} job(s)${h.smtp ? ' · email server ready' : ''}`, 'ok'); } catch (x) { online = false; setStatus(); toast('Connection failed: ' + x.message, 'err'); } break;
     case 'st-sync': if (await syncFromServer()) { if (R && BK[R.ref]) loadRec(R.ref); MGL.setCustomCarriers(allCustom()); MGL.rerenderCarriers(); } break;
@@ -588,7 +609,7 @@ $('#reg-ask').addEventListener('submit', async e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
 /* ======================= boot ======================= */
-MGL.setCompany(S.company); MGL.setCustomCarriers(allCustom());
+MGL.setCompany(S.company); MGL.setCustomCarriers(allCustom()); MGL.setCarrierPref(CPREF);
 MGL.init(form, { noDraft: true, onSubmit: openSend, genRef: () => { form.elements.fwd_ref.value = R.ref; MGL.fire(); }, onReset: () => { MGL.toast('Use "+ New booking" to start a new MGL Ref', ''); },
   onChange: d => { if (loading || !R) return; R.form = d; renderSummary(d); renderResponses(); save(); } });
 const io = new IntersectionObserver(es => es.forEach(x => { if (x.isIntersecting) $$('.secnav a').forEach(a => a.classList.toggle('act', a.dataset.sec === x.target.id)); }), { rootMargin: '-40% 0px -55% 0px' });
@@ -597,7 +618,7 @@ $$('#bk .card').forEach(c => io.observe(c));
 if (window.LocPick) { const F = $('#bk'); [['receipt', 1], ['delivery', 1], ['pol', 0], ['pod', 0], ['pre_from', 1], ['on_to', 1]].forEach(([k, inland]) => F?.elements[k] && LocPick.attach(F.elements[k], { kind: () => {
   const m = MGL.getMode(); if (m === 'TRUCK') return inland ? null : { kind: 'any', country: 'US' }; return inland ? 'any' : m === 'AIR' ? 'air' : 'port'; } })); }
 (async function boot() {
-  if (apiOn()) { await syncFromServer(true); MGL.setCustomCarriers(allCustom()); MGL.rerenderCarriers(); }
+  if (apiOn()) { await syncFromServer(true); try { const p = await api('GET', '/auth/prefs/booking_carriers'); if (p.value) { CPREF = { order: p.value.order || [], hidden: p.value.hidden || [] }; LS.set(PREF_KEY, CPREF); MGL.setCarrierPref(CPREF); } } catch (e) {} MGL.setCustomCarriers(allCustom()); MGL.rerenderCarriers(); }
   const hand = LS.get('mgl_draft', null);           // hand-off from the Freight Quotation module
   if (hand && hand.fwd_ref && !BK[hand.fwd_ref]) { LS.del('mgl_draft'); const qno = (hand.comments || '').match(/quotation\s+([A-Z0-9-]+-Q\d+)/i)?.[1] || ''; if (await newBooking(hand, 'quote', qno)) return finish(); }
   else if (hand && hand.fwd_ref && BK[hand.fwd_ref]) LS.del('mgl_draft');

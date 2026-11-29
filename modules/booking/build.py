@@ -29,7 +29,7 @@ secs = [('s-mode', 'Mode, carriers &amp; IATA', MODE + '<div style="height:22px"
         ('s-route', 'Transport', TRANSPORT), ('s-equip', '<span data-mode-label>FCL Container</span> — equipment', CONTAINERS), ('s-cargo', 'Cargo', CARGO),
         ('s-pay', 'Payment', PAYMENT), ('s-notes', 'Comments &amp; notifications', COMMENTS), ('s-tpl', 'Templates', TEMPLATES)]
 cards = ''.join(f'<section class="card" id="{k}"><h2><span class="num">{i+1}</span>{t}</h2>{c}</section>' for i, (k, t, c) in enumerate(secs))
-secnav = ''.join(f'<a href="#{k}" data-sec="{k}"><i></i>{"<span data-mode-label>FCL Container</span> — equipment" if k == "s-equip" else re.sub("<[^>]+>", "", t).replace("&amp;", "&")}</a>' for k, t, c in secs) + '<a href="#s-resp" data-sec="s-resp"><i></i>Carrier responses</a>'
+secnav = ''.join(f'<a href="#{k}" data-sec="{k}"><i></i>{"<span><span data-mode-label>FCL Container</span> — equipment</span>" if k == "s-equip" else re.sub("<[^>]+>", "", t).replace("&amp;", "&")}</a>' for k, t, c in secs) + '<a href="#s-resp" data-sec="s-resp"><i></i>Carrier responses</a>'
 
 view_booking = f'''
 <section class="view" data-view="booking">
@@ -65,7 +65,8 @@ view_carriers = f'''
 <div class="note" style="margin:0"><b>Carrier API (ready):</b> bookings are converted to the <b>DCSA Booking 2.0</b> standard — the format DCSA member lines (e.g. Maersk, MSC, CMA CGM, Hapag-Lloyd, ONE, Evergreen, HMM, Yang Ming, ZIM) are adopting. The server sends it once that carrier's API URL and key are set in its <code>.env</code>.</div>
 <div class="note" style="margin:0"><b>Planned:</b> INTTRA / e2open, IATA ONE Record and air marketplaces (cargo.one, WebCargo). Choose the channel now — sending falls back to email until the adapter is switched on.</div></div></section>
 <section class="card"><h2><span class="num">1</span>Carriers <span class="r"><select class="tin" id="cmode" style="width:170px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option><option value="TRUCK">Trucking</option></select></span></h2>
-<div class="tw" style="max-height:560px;overflow:auto"><table class="rp cfgt"><thead><tr><th>Carrier</th><th>Booking desk email(s)</th><th>Channel</th><th>Account code</th><th>Contract / NAC</th><th>Portal URL</th><th></th></tr></thead><tbody id="cbody"></tbody></table></div></section>
+<div class="tbar" style="margin:0 0 10px;gap:8px;flex-wrap:wrap"><p class="hint" id="c-pref-note" style="margin:0;flex:1;min-width:260px"></p><button class="btn" data-act="c-showall">Show all</button><button class="btn" data-act="c-hideall">Hide all</button><button class="btn" data-act="c-reset">Reset order</button></div>
+<div class="tw" style="max-height:560px;overflow:auto"><table class="rp cfgt"><thead><tr><th>Order &amp; show</th><th>Carrier</th><th>Booking desk email(s)</th><th>Channel</th><th>Account code</th><th>Contract / NAC</th><th>Portal URL</th><th></th></tr></thead><tbody id="cbody"></tbody></table></div></section>
 <section class="card"><h2><span class="num">＋</span>Add a shipping line / airline</h2><div class="g g4">
 <label class="f"><span>Name<b>*</b></span><input id="nc-name" placeholder="e.g. Tropical Shipping"></label><label class="f"><span>Full name</span><input id="nc-full" placeholder="Tropical Shipping & Construction Co."></label>
 <label class="f"><span>Booking desk email</span><input id="nc-email" placeholder="bookings@…"></label><label class="f"><span>Channel</span><select id="nc-ch">{ch_opts}</select></label></div>

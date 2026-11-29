@@ -62,7 +62,10 @@
   let form, opts = {}, changeT;
 
   /* ---------- carriers ---------- */
-  let carrierEl = null;
+  let carrierEl = null, PREF = { order: [], hidden: [] }, showHidden = false;
+  /* personal carrier list: order + hidden ids (set from the Carrier connections page) */
+  function setCarrierPref(p) { PREF = { order: Array.isArray(p?.order) ? p.order : [], hidden: Array.isArray(p?.hidden) ? p.hidden : [] }; }
+  function sortedCarriers() { const pos = new Map(PREF.order.map((id, i) => [id, i])); return CARRIERS.map((c, i) => [c, pos.has(c.id) ? pos.get(c.id) : 1e6 + i]).sort((a, b) => a[1] - b[1]).map(x => x[0]); }
   function setCustomCarriers(list) {
     for (let i = CARRIERS.length - 1; i >= 0; i--) if (CARRIERS[i].custom) CARRIERS.splice(i, 1);
     (list || []).forEach(c => CARRIERS.push({ id: c.id, name: c.name, full: c.full || c.name, modes: c.modes && c.modes.length ? c.modes : ['FCL'], custom: true }));
@@ -71,14 +74,15 @@
   function renderCarriers(el) {
     carrierEl = el;
     if (el.nextElementSibling && el.nextElementSibling.classList.contains('carrier-actions')) el.nextElementSibling.remove();
-    el.innerHTML = CARRIERS.map(c => `<label class="carrier" data-modes="${c.modes.join(' ')}"><input type="checkbox" name="carriers" value="${c.id}"><span class="cmark">${esc(c.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase())}</span><span class="ctext"><span class="cname">${esc(c.name)}</span><small>${esc(c.full)}</small></span></label>`).join('');
+    el.innerHTML = sortedCarriers().map(c => `<label class="carrier" data-cid="${esc(c.id)}" data-modes="${c.modes.join(' ')}"><input type="checkbox" name="carriers" value="${c.id}"><span class="cmark">${esc(c.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase())}</span><span class="ctext"><span class="cname">${esc(c.name)}</span><small>${esc(c.full)}</small></span></label>`).join('');
     const bar = document.createElement('div');
     bar.className = 'carrier-actions';
-    bar.innerHTML = `<button type="button" class="linkbtn" data-sel="all">Select all</button><button type="button" class="linkbtn" data-sel="none">Clear</button><span class="ccount"></span>`;
+    bar.innerHTML = `<button type="button" class="linkbtn" data-sel="all">Select all</button><button type="button" class="linkbtn" data-sel="none">Clear</button><button type="button" class="linkbtn" data-sel="hidden" hidden></button><a href="#" class="linkbtn" data-nav="carriers" title="Hide, show and reorder carriers for your own booking screen">⚙ Customize list</a><span class="ccount"></span>`;
     el.after(bar);
     bar.addEventListener('click', e => {
       const b = e.target.closest('[data-sel]'); if (!b) return;
-      $$('input[name=carriers]', el).forEach(i => i.checked = b.dataset.sel === 'all'); fire();
+      if (b.dataset.sel === 'hidden') { showHidden = !showHidden; syncMode(); return; }
+      $$('input[name=carriers]', el).forEach(i => { if (b.dataset.sel === 'none') i.checked = false; else if (!i.closest('.carrier').hidden) i.checked = true; }); fire();
     });
   }
   const carrierById = id => CARRIERS.find(c => c.id === id);
@@ -166,7 +170,10 @@
     const m = getMode(), air = m === 'AIR', trk = m === 'TRUCK';
     $$('[data-mode-show]', form).forEach(b => b.hidden = !b.dataset.modeShow.split(' ').includes(m));
     $$('.cargo-row [data-k=hs]', form).forEach(i => { if (trk) i.removeAttribute('data-req'); else i.setAttribute('data-req', ''); const s = i.closest('.f')?.querySelector('span'); if (s) s.innerHTML = trk ? 'HS code (optional)' : 'HS code<b>*</b>'; });
-    $$('.carrier[data-modes]').forEach(l => { const on = l.dataset.modes.split(' ').includes(m); l.hidden = !on; if (!on) l.querySelector('input').checked = false; });
+    let nHid = 0;
+    $$('.carrier[data-modes]').forEach(l => { const inp = l.querySelector('input'), on = l.dataset.modes.split(' ').includes(m), mine = on && PREF.hidden.includes(inp.value);
+      if (mine) nHid++; l.hidden = !on || (mine && !showHidden && !inp.checked); l.classList.toggle('is-pref-hidden', mine); if (!on) inp.checked = false; });
+    const hb = $('.carrier-actions [data-sel=hidden]'); if (hb) { hb.hidden = !nHid; hb.textContent = showHidden ? `Hide ${nHid} hidden` : `Show ${nHid} hidden`; }
     $$('.carrier-who').forEach(e => e.textContent = MODES[m].who);
     $$('[data-mode-label]').forEach(e => e.textContent = MODES[m].label);
     $$('span[data-air], span[data-truck]', form).forEach(sp => { if (sp.dataset.sea === undefined) sp.dataset.sea = sp.innerHTML; const star = /<b>\*<\/b>/.test(sp.dataset.sea) ? '<b>*</b>' : ''; const alt = trk ? sp.dataset.truck : air ? sp.dataset.air : null; sp.innerHTML = alt ? esc(alt) + star : sp.dataset.sea; });
@@ -526,5 +533,5 @@
   let resetArmed = 0;
   function confirmReset() { const now = Date.now(); if (now - resetArmed < 3000) { resetArmed = 0; return true; } resetArmed = now; toast('Click "Clear" again to confirm', ''); return false; }
 
-  window.MGL = { setCompany, setCustomCarriers, rerenderCarriers, missingRequired, totals, ctrSummary, carrierById, syncRowState, init, collect, fill, validate, submit, openOutbox, renderOutbox, buildText, subject, summary, sectionProgress, toast, copy, fire, CARRIERS, MODES, esc, fmtDate, getMode };
+  window.MGL = { setCarrierPref, sortedCarriers, setCompany, setCustomCarriers, rerenderCarriers, missingRequired, totals, ctrSummary, carrierById, syncRowState, init, collect, fill, validate, submit, openOutbox, renderOutbox, buildText, subject, summary, sectionProgress, toast, copy, fire, CARRIERS, MODES, esc, fmtDate, getMode };
 })();

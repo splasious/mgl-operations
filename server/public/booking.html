@@ -121,6 +121,12 @@ button,input,select,textarea{font:inherit;color:inherit}
 .calc{min-height:42px;display:flex;align-items:center;padding:0 12px;border-radius:var(--radius-sm,8px);background:color-mix(in srgb,var(--accent) 8%,transparent);font-weight:700;color:var(--accent)}
 .rowcard .subhead{margin:4px 0 8px}
 
+.carrier.is-pref-hidden{opacity:.55;border-style:dashed}
+.cfg-ord{display:flex;gap:4px;align-items:center;white-space:nowrap}.cfg-ord button{border:1px solid var(--border);background:var(--field);border-radius:6px;width:28px;height:28px;cursor:pointer;font-size:13px;line-height:1;color:var(--text)}.cfg-ord button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}.cfg-ord button:disabled{opacity:.35;cursor:default}
+.cfg-vis{border:1px solid var(--border);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;background:var(--field);color:var(--text);white-space:nowrap}.cfg-vis.off{color:var(--muted);background:transparent;border-style:dashed}
+tr.c-off td:not(:first-child):not(:nth-child(2)){opacity:.45}tr.c-off b{color:var(--muted)}
+.cfgt td:first-child,.cfgt th:first-child{width:190px;min-width:190px}.cfgt td:first-child .cfg-ord{min-width:180px}
+
 *,*::before,*::after{box-sizing:border-box}
 :root{--font:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;--bg:#EEF1F5;--card:#fff;--text:#1A2233;--muted:#667085;--border:#D6DBE3;--accent:#005AAA;--accent-soft:#E6EFF8;--ring:rgba(0,90,170,.18);--brand-red:#E31E24;--field:#FBFCFD;--danger:#D92D20;--warn:#B54708;--ok:#067647;--navy:#0F1E3D;--r:8px}
 html{scroll-behavior:smooth}
@@ -402,7 +408,7 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
 <div class="refchip"><div><small>MGL Ref</small><strong id="refv">—</strong></div><button data-act="copyref" title="Copy MGL Ref">Copy</button></div>
 <div class="search"><input id="openref" list="reflist" placeholder="Open booking — MGL Ref, shipper or port…" aria-label="Open booking"></div>
 <span class="sp"></span><span class="saved" id="saved"></span><button class="btn btn-p" data-act="new">＋ New booking</button></header></div>
-<div class="layout"><nav class="nav"><div class="grp">Booking module</div><a href="#" data-nav="booking"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M9 16l2 2 4-4"/></svg>Booking Request</a><div class="secnav"><a href="#s-mode" data-sec="s-mode"><i></i>Mode, carriers & IATA</a><a href="#s-parties" data-sec="s-parties"><i></i>Parties</a><a href="#s-refs" data-sec="s-refs"><i></i>References</a><a href="#s-route" data-sec="s-route"><i></i>Transport</a><a href="#s-equip" data-sec="s-equip"><i></i><span data-mode-label>FCL Container</span> — equipment</a><a href="#s-cargo" data-sec="s-cargo"><i></i>Cargo</a><a href="#s-pay" data-sec="s-pay"><i></i>Payment</a><a href="#s-notes" data-sec="s-notes"><i></i>Comments & notifications</a><a href="#s-tpl" data-sec="s-tpl"><i></i>Templates</a><a href="#s-resp" data-sec="s-resp"><i></i>Carrier responses</a><div class="prog"><span id="pct">0%</span> complete<div class="bar"><b id="pbar" style="width:0"></b></div></div></div><a href="#" data-nav="register"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Register & insights</a><a href="#" data-nav="carriers"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 17h20l-2 4H4z"/><path d="M5 17V9h6v8M11 12h7l2 5"/><path d="M8 9V5"/></svg>Carrier connections</a><div class="grp">Admin</div><a href="#" data-nav="settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings &amp; API</a></nav>
+<div class="layout"><nav class="nav"><div class="grp">Booking module</div><a href="#" data-nav="booking"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M9 16l2 2 4-4"/></svg>Booking Request</a><div class="secnav"><a href="#s-mode" data-sec="s-mode"><i></i>Mode, carriers & IATA</a><a href="#s-parties" data-sec="s-parties"><i></i>Parties</a><a href="#s-refs" data-sec="s-refs"><i></i>References</a><a href="#s-route" data-sec="s-route"><i></i>Transport</a><a href="#s-equip" data-sec="s-equip"><i></i><span><span data-mode-label>FCL Container</span> — equipment</span></a><a href="#s-cargo" data-sec="s-cargo"><i></i>Cargo</a><a href="#s-pay" data-sec="s-pay"><i></i>Payment</a><a href="#s-notes" data-sec="s-notes"><i></i>Comments & notifications</a><a href="#s-tpl" data-sec="s-tpl"><i></i>Templates</a><a href="#s-resp" data-sec="s-resp"><i></i>Carrier responses</a><div class="prog"><span id="pct">0%</span> complete<div class="bar"><b id="pbar" style="width:0"></b></div></div></div><a href="#" data-nav="register"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Register & insights</a><a href="#" data-nav="carriers"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 17h20l-2 4H4z"/><path d="M5 17V9h6v8M11 12h7l2 5"/><path d="M8 9V5"/></svg>Carrier connections</a><div class="grp">Admin</div><a href="#" data-nav="settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings &amp; API</a></nav>
 <main class="main">
 <section class="view" data-view="booking">
 <div class="vh"><div><h1>Booking Request</h1><p>One request → every carrier you choose, by email, MGL server or carrier API. Replies are tracked below under the same MGL Ref.</p></div>
@@ -513,7 +519,8 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
 <div class="note" style="margin:0"><b>Carrier API (ready):</b> bookings are converted to the <b>DCSA Booking 2.0</b> standard — the format DCSA member lines (e.g. Maersk, MSC, CMA CGM, Hapag-Lloyd, ONE, Evergreen, HMM, Yang Ming, ZIM) are adopting. The server sends it once that carrier's API URL and key are set in its <code>.env</code>.</div>
 <div class="note" style="margin:0"><b>Planned:</b> INTTRA / e2open, IATA ONE Record and air marketplaces (cargo.one, WebCargo). Choose the channel now — sending falls back to email until the adapter is switched on.</div></div></section>
 <section class="card"><h2><span class="num">1</span>Carriers <span class="r"><select class="tin" id="cmode" style="width:170px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option><option value="TRUCK">Trucking</option></select></span></h2>
-<div class="tw" style="max-height:560px;overflow:auto"><table class="rp cfgt"><thead><tr><th>Carrier</th><th>Booking desk email(s)</th><th>Channel</th><th>Account code</th><th>Contract / NAC</th><th>Portal URL</th><th></th></tr></thead><tbody id="cbody"></tbody></table></div></section>
+<div class="tbar" style="margin:0 0 10px;gap:8px;flex-wrap:wrap"><p class="hint" id="c-pref-note" style="margin:0;flex:1;min-width:260px"></p><button class="btn" data-act="c-showall">Show all</button><button class="btn" data-act="c-hideall">Hide all</button><button class="btn" data-act="c-reset">Reset order</button></div>
+<div class="tw" style="max-height:560px;overflow:auto"><table class="rp cfgt"><thead><tr><th>Order &amp; show</th><th>Carrier</th><th>Booking desk email(s)</th><th>Channel</th><th>Account code</th><th>Contract / NAC</th><th>Portal URL</th><th></th></tr></thead><tbody id="cbody"></tbody></table></div></section>
 <section class="card"><h2><span class="num">＋</span>Add a shipping line / airline</h2><div class="g g4">
 <label class="f"><span>Name<b>*</b></span><input id="nc-name" placeholder="e.g. Tropical Shipping"></label><label class="f"><span>Full name</span><input id="nc-full" placeholder="Tropical Shipping & Construction Co."></label>
 <label class="f"><span>Booking desk email</span><input id="nc-email" placeholder="bookings@…"></label><label class="f"><span>Channel</span><select id="nc-ch"><option value="EMAIL">Email (your mail app)</option><option value="SERVER">Email via MGL server</option><option value="DCSA">Carrier API — DCSA Booking 2.0</option><option value="INTTRA">INTTRA / e2open</option><option value="PORTAL">Carrier web portal</option><option value="ONERECORD">IATA ONE Record (air)</option><option value="MARKET">cargo.one / WebCargo (air)</option></select></label></div>
@@ -657,7 +664,10 @@ window.LocPick = (() => {
   let form, opts = {}, changeT;
 
   /* ---------- carriers ---------- */
-  let carrierEl = null;
+  let carrierEl = null, PREF = { order: [], hidden: [] }, showHidden = false;
+  /* personal carrier list: order + hidden ids (set from the Carrier connections page) */
+  function setCarrierPref(p) { PREF = { order: Array.isArray(p?.order) ? p.order : [], hidden: Array.isArray(p?.hidden) ? p.hidden : [] }; }
+  function sortedCarriers() { const pos = new Map(PREF.order.map((id, i) => [id, i])); return CARRIERS.map((c, i) => [c, pos.has(c.id) ? pos.get(c.id) : 1e6 + i]).sort((a, b) => a[1] - b[1]).map(x => x[0]); }
   function setCustomCarriers(list) {
     for (let i = CARRIERS.length - 1; i >= 0; i--) if (CARRIERS[i].custom) CARRIERS.splice(i, 1);
     (list || []).forEach(c => CARRIERS.push({ id: c.id, name: c.name, full: c.full || c.name, modes: c.modes && c.modes.length ? c.modes : ['FCL'], custom: true }));
@@ -666,14 +676,15 @@ window.LocPick = (() => {
   function renderCarriers(el) {
     carrierEl = el;
     if (el.nextElementSibling && el.nextElementSibling.classList.contains('carrier-actions')) el.nextElementSibling.remove();
-    el.innerHTML = CARRIERS.map(c => `<label class="carrier" data-modes="${c.modes.join(' ')}"><input type="checkbox" name="carriers" value="${c.id}"><span class="cmark">${esc(c.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase())}</span><span class="ctext"><span class="cname">${esc(c.name)}</span><small>${esc(c.full)}</small></span></label>`).join('');
+    el.innerHTML = sortedCarriers().map(c => `<label class="carrier" data-cid="${esc(c.id)}" data-modes="${c.modes.join(' ')}"><input type="checkbox" name="carriers" value="${c.id}"><span class="cmark">${esc(c.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase())}</span><span class="ctext"><span class="cname">${esc(c.name)}</span><small>${esc(c.full)}</small></span></label>`).join('');
     const bar = document.createElement('div');
     bar.className = 'carrier-actions';
-    bar.innerHTML = `<button type="button" class="linkbtn" data-sel="all">Select all</button><button type="button" class="linkbtn" data-sel="none">Clear</button><span class="ccount"></span>`;
+    bar.innerHTML = `<button type="button" class="linkbtn" data-sel="all">Select all</button><button type="button" class="linkbtn" data-sel="none">Clear</button><button type="button" class="linkbtn" data-sel="hidden" hidden></button><a href="#" class="linkbtn" data-nav="carriers" title="Hide, show and reorder carriers for your own booking screen">⚙ Customize list</a><span class="ccount"></span>`;
     el.after(bar);
     bar.addEventListener('click', e => {
       const b = e.target.closest('[data-sel]'); if (!b) return;
-      $$('input[name=carriers]', el).forEach(i => i.checked = b.dataset.sel === 'all'); fire();
+      if (b.dataset.sel === 'hidden') { showHidden = !showHidden; syncMode(); return; }
+      $$('input[name=carriers]', el).forEach(i => { if (b.dataset.sel === 'none') i.checked = false; else if (!i.closest('.carrier').hidden) i.checked = true; }); fire();
     });
   }
   const carrierById = id => CARRIERS.find(c => c.id === id);
@@ -761,7 +772,10 @@ window.LocPick = (() => {
     const m = getMode(), air = m === 'AIR', trk = m === 'TRUCK';
     $$('[data-mode-show]', form).forEach(b => b.hidden = !b.dataset.modeShow.split(' ').includes(m));
     $$('.cargo-row [data-k=hs]', form).forEach(i => { if (trk) i.removeAttribute('data-req'); else i.setAttribute('data-req', ''); const s = i.closest('.f')?.querySelector('span'); if (s) s.innerHTML = trk ? 'HS code (optional)' : 'HS code<b>*</b>'; });
-    $$('.carrier[data-modes]').forEach(l => { const on = l.dataset.modes.split(' ').includes(m); l.hidden = !on; if (!on) l.querySelector('input').checked = false; });
+    let nHid = 0;
+    $$('.carrier[data-modes]').forEach(l => { const inp = l.querySelector('input'), on = l.dataset.modes.split(' ').includes(m), mine = on && PREF.hidden.includes(inp.value);
+      if (mine) nHid++; l.hidden = !on || (mine && !showHidden && !inp.checked); l.classList.toggle('is-pref-hidden', mine); if (!on) inp.checked = false; });
+    const hb = $('.carrier-actions [data-sel=hidden]'); if (hb) { hb.hidden = !nHid; hb.textContent = showHidden ? `Hide ${nHid} hidden` : `Show ${nHid} hidden`; }
     $$('.carrier-who').forEach(e => e.textContent = MODES[m].who);
     $$('[data-mode-label]').forEach(e => e.textContent = MODES[m].label);
     $$('span[data-air], span[data-truck]', form).forEach(sp => { if (sp.dataset.sea === undefined) sp.dataset.sea = sp.innerHTML; const star = /<b>\*<\/b>/.test(sp.dataset.sea) ? '<b>*</b>' : ''; const alt = trk ? sp.dataset.truck : air ? sp.dataset.air : null; sp.innerHTML = alt ? esc(alt) + star : sp.dataset.sea; });
@@ -1121,7 +1135,7 @@ window.LocPick = (() => {
   let resetArmed = 0;
   function confirmReset() { const now = Date.now(); if (now - resetArmed < 3000) { resetArmed = 0; return true; } resetArmed = now; toast('Click "Clear" again to confirm', ''); return false; }
 
-  window.MGL = { setCompany, setCustomCarriers, rerenderCarriers, missingRequired, totals, ctrSummary, carrierById, syncRowState, init, collect, fill, validate, submit, openOutbox, renderOutbox, buildText, subject, summary, sectionProgress, toast, copy, fire, CARRIERS, MODES, esc, fmtDate, getMode };
+  window.MGL = { setCarrierPref, sortedCarriers, setCompany, setCustomCarriers, rerenderCarriers, missingRequired, totals, ctrSummary, carrierById, syncRowState, init, collect, fill, validate, submit, openOutbox, renderOutbox, buildText, subject, summary, sectionProgress, toast, copy, fire, CARRIERS, MODES, esc, fmtDate, getMode };
 })();
 </script>
 <script>/* Miami Global Lines — Booking module app layer: records (MGL Ref), PostgreSQL sync, carrier connections, AI assistant, AI reporting */
@@ -1605,10 +1619,26 @@ function reportPayload() { const rows = regFiltered(), K = kpis(rows), SC = scor
   return { period: { from: $('#rfrom').value || null, to: $('#rto').value || null, mode: $('#rmode').value || 'all' }, kpis: K, scorecard: SC.map(({ hrs, ...s }) => s), lanes: LN.slice(0, 20).map(({ carriers, ...l }) => l), builtInInsights: insights(rows, K, SC, LN), bookings: rows.slice(0, 300).map(r => ({ ref: r.ref, created: r.created, mode: r.mode, lane: r.lane, status: r.status, carrier: r.carrier, respH: r.respH, ageH: r.ageH, teu: r.teu })) }; }
 
 /* ======================= carriers view ======================= */
+/* ---- personal carrier list (order + hidden), saved per user on the server ---- */
+const PREF_KEY = 'mgl_carrier_pref:' + (window.MGL_ME?.id || 'local');
+let CPREF = LS.get(PREF_KEY, { order: [], hidden: [] });
+function effOrder() { return MGL.sortedCarriers().map(c => c.id); }
+function applyCarrierPref(push = true) {
+  LS.set(PREF_KEY, CPREF); MGL.setCarrierPref(CPREF); loading = true; MGL.rerenderCarriers(); if (R) MGL.fill(R.form); loading = false; renderCarriersView();
+  if (push && apiOn()) api('PUT', '/auth/prefs/booking_carriers', { value: CPREF }).catch(e => toast('Could not save your carrier list: ' + e.message, 'err'));
+}
+function moveCarrier(id, dir) {
+  const md = $('#cmode').value, all = effOrder(), vis = all.filter(x => !md || CT.find(c => c.id === x)?.modes.includes(md));
+  const i = vis.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= vis.length) return;
+  const a = all.indexOf(id), b = all.indexOf(vis[j]); [all[a], all[b]] = [all[b], all[a]];
+  CPREF = { ...CPREF, order: all }; applyCarrierPref();
+}
 function renderCarriersView() {
-  const md = $('#cmode').value;
-  const list = CT.filter(c => !md || c.modes.includes(md));
-  $('#cbody').innerHTML = list.map(c => { const x = cfg(c.id); return `<tr data-cid="${esc(c.id)}"><td><b>${esc(c.name)}</b>${c.custom ? ' <span class="pill blue">custom</span>' : ''}<small class="hint" style="display:block">${esc(c.full)} · ${c.modes.map(m => MGL.MODES[m]?.label.split(' ')[0] || m).join(', ')}</small></td>
+  const md = $('#cmode').value, hid = new Set(CPREF.hidden);
+  const list = MGL.sortedCarriers().filter(c => !md || c.modes.includes(md));
+  const nh = list.filter(c => hid.has(c.id)).length;
+  $('#c-pref-note').innerHTML = `Your personal list${md ? ' for ' + esc(MGL.MODES[md]?.label || md) : ''}: <b>${list.length - nh}</b> shown, <b>${nh}</b> hidden. Use <b>↑ ↓</b> to set the order and <b>Shown / Hidden</b> to choose which tiles appear on your Booking Request. Only you see this order; booking emails and account details below are shared company-wide.`;
+  $('#cbody').innerHTML = list.map((c, k) => { const x = cfg(c.id), off = hid.has(c.id); return `<tr data-cid="${esc(c.id)}" class="${off ? 'c-off' : ''}"><td><div class="cfg-ord"><button type="button" data-act="c-up" title="Move up" aria-label="Move ${esc(c.name)} up" ${k ? '' : 'disabled'}>↑</button><button type="button" data-act="c-down" title="Move down" aria-label="Move ${esc(c.name)} down" ${k < list.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="cfg-vis${off ? ' off' : ''}" data-act="c-vis" aria-pressed="${!off}" title="${off ? 'Hidden on your booking screen — click to show' : 'Shown on your booking screen — click to hide'}">${off ? '🚫 Hidden' : '👁 Shown'}</button></div></td><td><b>${esc(c.name)}</b>${c.custom ? ' <span class="pill blue">custom</span>' : ''}<small class="hint" style="display:block">${esc(c.full)} · ${c.modes.map(m => MGL.MODES[m]?.label.split(' ')[0] || m).join(', ')}</small></td>
 <td><input class="tin" data-cc="email" value="${esc(x.email)}" placeholder="bookings@carrier.com"></td><td><select class="tin" data-cc="channel">${Object.entries(CHANNELS).map(([k, v]) => `<option value="${k}" ${k === (x.channel || 'EMAIL') ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
 <td><input class="tin" data-cc="account" value="${esc(x.account)}" placeholder="Customer / account code"></td><td><input class="tin" data-cc="contract" value="${esc(x.contract)}" placeholder="Contract / NAC no."></td><td><input class="tin" data-cc="portal" value="${esc(x.portal)}" placeholder="https://… portal"></td>
 <td>${c.custom ? `<button class="rm" data-act="c-del" title="Remove carrier">✕</button>` : ''}</td></tr>`; }).join('');
@@ -1692,6 +1722,11 @@ document.addEventListener('click', async e => {
       CUSTOM.push({ id, name, full: $('#nc-full').value.trim() || name, modes }); CFG[id] = { email: $('#nc-email').value.trim(), channel: $('#nc-ch').value };
       MGL.setCustomCarriers(allCustom()); saveCarriers(); loading = true; MGL.rerenderCarriers(); MGL.fill(R.form); loading = false; renderCarriersView(); ['nc-name', 'nc-full', 'nc-email'].forEach(i => $('#' + i).value = ''); if (apiOn()) pushCarriers().catch(() => {}); toast(`${name} added`, 'ok'); break; }
     case 'c-del': { const id = b.closest('[data-cid]').dataset.cid; CUSTOM = CUSTOM.filter(c => c.id !== id); MGL.setCustomCarriers(allCustom()); saveCarriers(); loading = true; MGL.rerenderCarriers(); MGL.fill(R.form); loading = false; renderCarriersView(); if (apiOn()) pushCarriers().catch(() => {}); break; }
+    case 'c-up': case 'c-down': moveCarrier(b.closest('[data-cid]').dataset.cid, b.dataset.act === 'c-up' ? -1 : 1); break;
+    case 'c-vis': { const id = b.closest('[data-cid]').dataset.cid, h = new Set(CPREF.hidden); h.has(id) ? h.delete(id) : h.add(id); CPREF = { ...CPREF, hidden: [...h] }; applyCarrierPref(); break; }
+    case 'c-showall': CPREF = { ...CPREF, hidden: CPREF.hidden.filter(id => { const md = $('#cmode').value; return md && !CT.find(c => c.id === id)?.modes.includes(md); }) }; applyCarrierPref(); break;
+    case 'c-hideall': { const md = $('#cmode').value, h = new Set(CPREF.hidden); CT.filter(c => !md || c.modes.includes(md)).forEach(c => h.add(c.id)); CPREF = { ...CPREF, hidden: [...h] }; applyCarrierPref(); break; }
+    case 'c-reset': if (confirm('Reset your carrier list to the standard order and show every carrier?')) { CPREF = { order: [], hidden: [] }; applyCarrierPref(); } break;
     case 'c-push': try { await pushCarriers(); toast('Carrier connections saved to server', 'ok'); } catch (x) { toast('Failed: ' + x.message, 'err'); } break;
     case 'st-test': if (!apiOn()) { toast('Choose PostgreSQL server and enter the API URL first', 'err'); break; } try { const h = await api('GET', '/health'); online = true; setStatus(); toast(`Connected ✓ — ${h.jobs} job(s)${h.smtp ? ' · email server ready' : ''}`, 'ok'); } catch (x) { online = false; setStatus(); toast('Connection failed: ' + x.message, 'err'); } break;
     case 'st-sync': if (await syncFromServer()) { if (R && BK[R.ref]) loadRec(R.ref); MGL.setCustomCarriers(allCustom()); MGL.rerenderCarriers(); } break;
@@ -1714,7 +1749,7 @@ $('#reg-ask').addEventListener('submit', async e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
 /* ======================= boot ======================= */
-MGL.setCompany(S.company); MGL.setCustomCarriers(allCustom());
+MGL.setCompany(S.company); MGL.setCustomCarriers(allCustom()); MGL.setCarrierPref(CPREF);
 MGL.init(form, { noDraft: true, onSubmit: openSend, genRef: () => { form.elements.fwd_ref.value = R.ref; MGL.fire(); }, onReset: () => { MGL.toast('Use "+ New booking" to start a new MGL Ref', ''); },
   onChange: d => { if (loading || !R) return; R.form = d; renderSummary(d); renderResponses(); save(); } });
 const io = new IntersectionObserver(es => es.forEach(x => { if (x.isIntersecting) $$('.secnav a').forEach(a => a.classList.toggle('act', a.dataset.sec === x.target.id)); }), { rootMargin: '-40% 0px -55% 0px' });
@@ -1723,7 +1758,7 @@ $$('#bk .card').forEach(c => io.observe(c));
 if (window.LocPick) { const F = $('#bk'); [['receipt', 1], ['delivery', 1], ['pol', 0], ['pod', 0], ['pre_from', 1], ['on_to', 1]].forEach(([k, inland]) => F?.elements[k] && LocPick.attach(F.elements[k], { kind: () => {
   const m = MGL.getMode(); if (m === 'TRUCK') return inland ? null : { kind: 'any', country: 'US' }; return inland ? 'any' : m === 'AIR' ? 'air' : 'port'; } })); }
 (async function boot() {
-  if (apiOn()) { await syncFromServer(true); MGL.setCustomCarriers(allCustom()); MGL.rerenderCarriers(); }
+  if (apiOn()) { await syncFromServer(true); try { const p = await api('GET', '/auth/prefs/booking_carriers'); if (p.value) { CPREF = { order: p.value.order || [], hidden: p.value.hidden || [] }; LS.set(PREF_KEY, CPREF); MGL.setCarrierPref(CPREF); } } catch (e) {} MGL.setCustomCarriers(allCustom()); MGL.rerenderCarriers(); }
   const hand = LS.get('mgl_draft', null);           // hand-off from the Freight Quotation module
   if (hand && hand.fwd_ref && !BK[hand.fwd_ref]) { LS.del('mgl_draft'); const qno = (hand.comments || '').match(/quotation\s+([A-Z0-9-]+-Q\d+)/i)?.[1] || ''; if (await newBooking(hand, 'quote', qno)) return finish(); }
   else if (hand && hand.fwd_ref && BK[hand.fwd_ref]) LS.del('mgl_draft');
