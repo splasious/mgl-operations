@@ -36,7 +36,8 @@ SELECT j.mgl_ref, j.stage, COALESCE(q.mode, b.mode, j.mode) AS mode, COALESCE(c.
        j.created_at,
        q.quote_no, q.status AS quote_status, q.quote_date, q.valid_until, q.total_sell_usd, q.profit_usd, q.margin_pct, q.teu AS quote_teu,
        b.status AS booking_status, b.confirmed_carrier, b.carrier_booking_no, b.etd, b.teu AS booking_teu, b.updated_at AS booking_updated,
-       dr.dr_no, dr.kind AS dr_kind, dr.status AS dr_status, dr.port_cutoff AS dr_port_cutoff, dr.units AS dr_units, dr.delivered_at AS dr_delivered_at
+       dr.dr_no, dr.kind AS dr_kind, dr.status AS dr_status, dr.port_cutoff AS dr_port_cutoff, dr.units AS dr_units, dr.delivered_at AS dr_delivered_at,
+       COALESCE(q.direction, b.direction, j.direction) AS direction
 FROM mgl.job j
 LEFT JOIN mgl.client c ON c.id = j.client_id
 LEFT JOIN LATERAL (SELECT x.*, x.payload->'client'->>'company' AS client_name FROM mgl.quotation x WHERE x.mgl_ref = j.mgl_ref AND x.is_current ORDER BY x.rev DESC LIMIT 1) q ON true

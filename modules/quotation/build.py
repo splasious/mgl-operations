@@ -35,7 +35,7 @@ I = {
 }
 LOGO = '<svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#0F1E3D"/><path d="M8 27c3.2 0 3.2-2 6.4-2s3.2 2 6.4 2 3.2-2 6.4-2 3.2 2 4.8 2" fill="none" stroke="#60A5FA" stroke-width="2.2" stroke-linecap="round"/><path d="M13 21V10.5l7 7.5 7-7.5V21" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
-MODES = [('FCL', 'FCL', 'Full container'), ('LCL', 'LCL', 'Consolidated / W/M'), ('OOG', 'OOG', 'Open top / flat rack'), ('BB', 'Breakbulk', 'Project & heavy lift'), ('RORO', 'RoRo', 'Vehicles & rolling'), ('AIR', 'Air Freight', 'Chargeable weight')]
+MODES = [('FCL', 'FCL', 'Full container'), ('LCL', 'LCL', 'Consolidated / W/M'), ('OOG', 'OOG', 'Open top / flat rack'), ('BB', 'Breakbulk', 'Project & heavy lift'), ('RORO', 'RoRo', 'Vehicles & rolling'), ('AIR', 'Air Freight', 'Chargeable weight'), ('TRUCK', 'Trucking', 'USA local · FTL / LTL / dray')]
 modes = '<div class="modes">' + ''.join(f'<label class="mode"><input type="radio" name="qmode" value="{k}"><strong>{t}</strong><small>{d}</small></label>' for k, t, d in MODES) + '</div>'
 
 CUR = ['USD', 'EUR', 'GBP', 'AED', 'INR', 'CNY', 'CAD', 'MXN']
@@ -73,10 +73,11 @@ quote = f'''
 
 <section class="card" id="c-mode"><h2><span class="num">3</span>Mode &amp; scope</h2>
 {modes}
+<div class="dirbar"><span class="f-label" style="font-weight:600;font-size:13px">Direction</span><div class="seg" role="group" aria-label="Direction"><button type="button" data-dir="Export">Export</button><button type="button" data-dir="Import">Import</button></div><span class="hint" id="dir-note"></span></div>
 <div class="g g3" style="margin-top:14px">
 {f('Service scope', 'quote.scope', opts=[])}
-{f('Incoterm', 'quote.incoterm', opts=INCO)}
-{f('Named place (Incoterm)', 'quote.inco_place', ph='e.g. Miami, FL')}
+{f('Incoterm', 'quote.incoterm', opts=INCO, cls='not-tr')}
+{f('Named place (Incoterm)', 'quote.inco_place', ph='e.g. Miami, FL', cls='not-tr')}
 </div></section>
 
 <section class="card" id="c-route"><h2><span class="num">4</span>Routing &amp; service</h2>
@@ -86,9 +87,10 @@ quote = f'''
 {f('Port of discharge', 'quote.pod', req=True, ph='e.g. Jebel Ali (AEJEA)')}
 {f('Final delivery', 'quote.delivery', ph='Door / city')}
 {f('Carrier / airline', 'quote.carrier', ph='Proposed carrier', extra=' list="carrierlist"')}
-{f('Routing', 'quote.routing', opts=['Direct', 'Transshipment'])}
+{f('Routing', 'quote.routing', opts=['Direct', 'Transshipment'], cls='not-tr')}
+{f('Distance (miles)', 'quote.miles', typ='number', ph='e.g. 662', extra=' min="0"', cls='tr-only', hint='Drives per-mile rates')}
 {f('Via (T/S port / hub)', 'quote.via', ph='e.g. Algeciras')}
-{f('Frequency', 'quote.frequency', opts=['Weekly', 'Twice weekly', 'Daily', 'Fortnightly', 'Monthly', 'On request'])}
+{f('Frequency', 'quote.frequency', opts=['Weekly', 'Twice weekly', 'Daily', 'Fortnightly', 'Monthly', 'On request'], cls='not-tr')}
 {f('Transit time (days)', 'quote.transit', typ='number', ph='e.g. 28', extra=' min="0"')}
 {f('Free time origin (days)', 'quote.free_o', typ='number', ph='e.g. 5', extra=' min="0"', hint='Detention / storage')}
 {f('Free time destination (days)', 'quote.free_d', typ='number', ph='e.g. 14', extra=' min="0"', hint='Demurrage + detention')}
@@ -198,7 +200,7 @@ settings = f'''
 <section class="card"><h2><span class="num">2</span>Company (quotation letterhead)</h2><div class="g g3">
 {s('Company name', 'company.name')}{s('Phone', 'company.phone')}{s('Email', 'company.email')}{s('Address', 'company.addr', cls='s2')}{s('Website', 'company.web')}{s('Licence line', 'company.lic', cls='full', ph='e.g. FMC OTI licence no. … / IATA CASS no. …')}{s('Payment / bank instructions (shown on invoices)', 'company.bank', cls='full', rows=2)}</div></section>
 <section class="card"><h2><span class="num">3</span>Quotation defaults</h2><div class="g g4">
-{s('Target margin %', 'marginTarget', typ='number')}{s('Validity FCL (days)', 'validity.FCL', typ='number')}{s('Validity LCL (days)', 'validity.LCL', typ='number')}{s('Validity OOG (days)', 'validity.OOG', typ='number')}{s('Validity Breakbulk (days)', 'validity.BB', typ='number')}{s('Validity RoRo (days)', 'validity.RORO', typ='number')}{s('Validity Air (days)', 'validity.AIR', typ='number')}{s('Default currency', 'base', opts=CUR)}{s('PDF paper size', 'paper', opts=[('letter', 'US Letter'), ('a4', 'A4')])}{s('Always CC on quotation emails', 'emailCc', cls='s3', ph='e.g. sales@miamigloballines.com, ops@…')}</div>
+{s('Target margin %', 'marginTarget', typ='number')}{s('Validity FCL (days)', 'validity.FCL', typ='number')}{s('Validity LCL (days)', 'validity.LCL', typ='number')}{s('Validity OOG (days)', 'validity.OOG', typ='number')}{s('Validity Breakbulk (days)', 'validity.BB', typ='number')}{s('Validity RoRo (days)', 'validity.RORO', typ='number')}{s('Validity Air (days)', 'validity.AIR', typ='number')}{s('Validity Trucking (days)', 'validity.TRUCK', typ='number')}{s('Default currency', 'base', opts=CUR)}{s('PDF paper size', 'paper', opts=[('letter', 'US Letter'), ('a4', 'A4')])}{s('Always CC on quotation emails', 'emailCc', cls='s3', ph='e.g. sales@miamigloballines.com, ops@…')}</div>
 <div class="subhead">Rates of exchange — value of 1 unit in USD (update before quoting)</div><div class="g g4" id="fx"></div></section>
 <section class="card"><h2><span class="num">4</span>QuickBooks Online (API)</h2>
 <p class="note">Quotations post to QuickBooks as <b>Estimates</b> (DocNumber = quotation no., MGL Ref in the private note). The QuickBooks keys live on the server (<code>QBO_*</code> in the API's .env), never in this page. With PostgreSQL storage on, leave the endpoint blank — the API's <code>/api/qbo</code> route is used. Without any endpoint, "Push to QB" shows the exact Estimate JSON to copy.</p>

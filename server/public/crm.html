@@ -85,8 +85,16 @@ button,input,select,textarea{font:inherit;color:inherit}
 .btn-g:hover{background:var(--accent-soft)}
 .btn[disabled]{opacity:.45;pointer-events:none}
 /* modes */
-.modes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-@media(max-width:1000px){.modes{grid-template-columns:repeat(3,1fr)}}
+.modes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+@media(max-width:1100px){.modes{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:600px){.modes{grid-template-columns:repeat(2,1fr)}}
+.dirbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--field)}
+.seg button{border:0;background:none;padding:7px 16px;font:inherit;font-weight:600;font-size:13px;color:var(--muted);cursor:pointer}
+.seg button+button{border-left:1px solid var(--border)}
+.seg button.on{background:var(--accent);color:#fff}
+.seg button:disabled{cursor:not-allowed;opacity:.5}
+.dirbar .hint{font-size:12px;color:var(--muted)}
 .mode{position:relative;border:1px solid var(--border);border-radius:8px;padding:10px;cursor:pointer;display:flex;flex-direction:column;gap:6px;background:var(--field);color:var(--muted)}
 .mode input{position:absolute;opacity:0}
 .mode strong{color:var(--text);font-size:13px}.mode small{font-size:10.5px;line-height:1.25}

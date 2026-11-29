@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS mgl.shipment_mode (
 );
 INSERT INTO mgl.shipment_mode VALUES
  ('FCL','FCL Container'),('LCL','LCL Consolidation'),('OOG','OOG (Out of Gauge)'),
- ('BB','Breakbulk'),('RORO','RoRo'),('AIR','Air Freight')
+ ('BB','Breakbulk'),('RORO','RoRo'),('AIR','Air Freight'),('TRUCK','Trucking (USA)')
 ON CONFLICT (code) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS mgl.charge_code (
@@ -49,7 +49,16 @@ INSERT INTO mgl.charge_code (code, section, name, default_basis) VALUES
  ('INS','F','Cargo insurance (all-risk)','Lump sum'),
  ('DTHC','D','Destination terminal handling','Per container'),('DO','D','Delivery order / release','Per B/L'),('CCI','D','Import customs clearance','Per shipment'),
  ('CFSD','D','Destination CFS / devanning','Per W/M'),('DHC','D','Destination airport handling','Per KG'),('STVD','D','Stevedoring (destination)','Per ton'),
- ('DEL','D','Delivery trucking','Per truck'),('OTH','F','Other charge','Lump sum')
+ ('DEL','D','Delivery trucking','Per truck'),('OTH','F','Other charge','Lump sum'),
+ -- import into the USA
+ ('ISF','D','ISF 10+2 filing','Per shipment'),('CBOND','D','Customs bond (single entry)','Per shipment'),('PGA','D','FDA / USDA / PGA filing','Per shipment'),
+ ('CEXAM','D','CBP exam / inspection (at cost)','Lump sum'),('DUTY','D','Duties & taxes (advanced at cost)','Lump sum'),('IDOC','D','Import handling & documentation','Per B/L'),
+ -- trucking (US domestic) & drayage
+ ('LH','F','Line haul (trucking)','Per truck'),('FSCT','F','Fuel surcharge (trucking)','Per truck'),('TONU','F','Truck ordered not used (TONU)','Per truck'),
+ ('HAZT','F','Hazmat surcharge (trucking)','Per truck'),('TOLL','F','Tolls / scale tickets','Lump sum'),('CHAS','F','Chassis rental','Per day'),
+ ('PREP','O','Pre-pull / yard pull','Per container'),('PIER','O','Pier pass / clean truck fee','Per container'),('DETO','O','Detention at pick-up (after free time)','Per hour'),
+ ('LIFTO','O','Liftgate at pick-up','Per shipment'),('DETD','D','Detention at delivery (after free time)','Per hour'),('LIFT','D','Liftgate at delivery','Per shipment'),
+ ('LUMP','D','Lumper / unloading','Per shipment'),('INSD','D','Inside / residential delivery','Per shipment'),('STOP','D','Additional stop','Per shipment'),('YARD','D','Yard storage','Per day')
 ON CONFLICT (code) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS mgl.fx_rate (
@@ -118,6 +127,8 @@ CREATE TABLE IF NOT EXISTS mgl.job (
   created_by   text,
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
+-- direction: EXPORT from the USA, IMPORT into the USA, DOMESTIC = US trucking
+ALTER TABLE mgl.job ADD COLUMN IF NOT EXISTS direction text NOT NULL DEFAULT 'EXPORT' CHECK (direction IN ('EXPORT','IMPORT','DOMESTIC'));
 CREATE INDEX IF NOT EXISTS job_client_idx ON mgl.job (client_id);
 CREATE INDEX IF NOT EXISTS job_created_idx ON mgl.job (created_at);
 
@@ -182,6 +193,8 @@ CREATE TABLE IF NOT EXISTS mgl.quotation (
   updated_by         text,
   UNIQUE (mgl_ref, rev)
 );
+ALTER TABLE mgl.quotation ADD COLUMN IF NOT EXISTS direction text NOT NULL DEFAULT 'EXPORT' CHECK (direction IN ('EXPORT','IMPORT','DOMESTIC'));
+ALTER TABLE mgl.quotation ADD COLUMN IF NOT EXISTS distance_miles numeric(10,1);
 CREATE UNIQUE INDEX IF NOT EXISTS quotation_one_current ON mgl.quotation (mgl_ref) WHERE is_current;
 CREATE INDEX IF NOT EXISTS quotation_status_idx ON mgl.quotation (status) WHERE is_current;
 CREATE INDEX IF NOT EXISTS quotation_lane_idx   ON mgl.quotation (mode, lower(pol), lower(pod)) WHERE is_current;
@@ -241,7 +254,7 @@ SELECT q.mgl_ref, q.quote_no, q.rev, q.status,
        q.quote_date, q.valid_until, c.company AS client, q.mode, q.service_scope, q.incoterm,
        q.pol, q.pod, q.carrier, q.transit_days, q.commodity, q.teu, q.chargeable_kg, q.freight_tons_wm,
        q.currency, q.total_sell, q.total_buy, q.profit, q.margin_pct, q.total_sell_usd, q.profit_usd,
-       q.sales_person, q.qb_estimate_id, q.sent_at, j.stage AS job_stage, q.updated_at
+       q.sales_person, q.qb_estimate_id, q.sent_at, j.stage AS job_stage, q.updated_at, q.direction, q.distance_miles
 FROM mgl.quotation q
 JOIN mgl.job j ON j.mgl_ref = q.mgl_ref
 LEFT JOIN mgl.client c ON c.id = j.client_id

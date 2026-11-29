@@ -147,8 +147,10 @@ app.get('/api/register', wrap(async (req, res) => {
   res.json({ items: r.rows });
 }));
 
+const DIRC = (mode, dir) => mode === 'TRUCK' ? 'DOMESTIC' : /^imp/i.test(dir || '') ? 'IMPORT' : 'EXPORT';
 function quoteCols(rec, q, calc) {
   return {
+    direction: DIRC(q.mode, q.dir), distance_miles: n(q.miles),
     status: ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired', 'On hold'].includes(q.status) ? q.status : 'Draft',
     quote_date: d(q.date), valid_until: d(q.valid), sales_person: q.sales || null, rate_type: q.rate_type || null,
     currency: (q.currency || 'USD').slice(0, 3), mode: q.mode || null, service_scope: q.scope || null, incoterm: q.incoterm || null,
@@ -220,6 +222,7 @@ app.put('/api/quotations/:ref', wrap(async (req, res) => {
         sales_person=EXCLUDED.sales_person, updated_at=now(),
         stage=CASE WHEN mgl.job.stage='QUOTATION' AND EXCLUDED.stage='BOOKING' THEN 'BOOKING' ELSE mgl.job.stage END`,
       [ref, q.mode || null, clientId, q.pol || q.receipt || null, q.pod || q.delivery || null, q.sales || null, req.user, q.handoff_at ? 'BOOKING' : 'QUOTATION']);
+    await c.query('UPDATE mgl.job SET direction=$2 WHERE mgl_ref=$1 AND direction IS DISTINCT FROM $2', [ref, DIRC(q.mode, q.dir)]);
     const rev = Math.max(1, +q.rev || 1);
     await c.query('UPDATE mgl.quotation SET is_current=false WHERE mgl_ref=$1 AND rev<>$2 AND is_current', [ref, rev]);
     for (const snap of (q.revs || [])) {
@@ -299,7 +302,9 @@ app.put('/api/bookings/:ref', wrap(async (req, res) => {
       RETURNING id, version`,
       [ref, st, s.mode || null, s.quote_no || null, s.receipt || null, s.pol || null, s.pod || null, s.delivery || null, s.shipper || null, s.consignee || null, s.commodity || null,
         dOrNull(s.dep_date), dOrNull(s.etd), n(s.teu), n(s.units), n(s.gross_kg), s.iata || null, s.confirmed_carrier || null, s.carrier_booking_no || null, JSON.stringify(record), req.user]);
-    const id = r.rows[0].id;
+    const id = r.rows[0].id, bdir = DIRC(s.mode || record.form.mode, s.dir || record.form.dir);
+    await c.query('UPDATE mgl.booking SET direction=$2 WHERE id=$1 AND direction IS DISTINCT FROM $2', [id, bdir]);
+    await c.query("UPDATE mgl.job SET direction=$2 WHERE mgl_ref=$1 AND direction IS DISTINCT FROM $2 AND (NOT EXISTS (SELECT 1 FROM mgl.quotation q WHERE q.mgl_ref=$1) OR $2 = 'DOMESTIC' OR direction = 'DOMESTIC')", [ref, bdir]);
     await c.query('DELETE FROM mgl.booking_request WHERE booking_id=$1', [id]);
     for (const q of (s.requests || [])) {
       await c.query(`INSERT INTO mgl.booking_request (booking_id, carrier_id, carrier_name, channel, status, sent_at, responded_at, carrier_booking_no, vessel, confirmed_etd, rate, note)
@@ -892,7 +897,7 @@ app.post('/api/ai', wrap(async (req, res) => {
   if (!process.env.ANTHROPIC_API_KEY) return res.status(501).json({ error: 'AI is not configured on the server (ANTHROPIC_API_KEY)' });
   let prompt;
   if (task === 'extract_inquiry') prompt = `Extract shipment details from this client inquiry. Reply with ONLY a JSON object using any of these keys: ${JSON.stringify(payload.fields)}. ` +
-    `"quote.mode" must be one of ${JSON.stringify(payload.modes)}. "quote.equipment" is an array of {"qty":number,"type":string} using these type names: ${JSON.stringify(payload.equipmentTypes)}. Weights in kg, volume in CBM, dates YYYY-MM-DD. Omit anything not stated.\n\nINQUIRY:\n${payload.text}`;
+    `"quote.mode" must be one of ${JSON.stringify(payload.modes)}. "quote.equipment" is an array of {"qty":number,"type":string} using these type names: ${JSON.stringify(payload.equipmentTypes)}. "quote.dir" is "Export" (leaving the USA) or "Import" (arriving into the USA) — ignore it for TRUCK. TRUCK = US domestic trucking (FTL, LTL, drayage, flatbed); for TRUCK put pick-up in "quote.pol", delivery in "quote.pod", distance in "quote.miles" and "quote.scope" as FTL / LTL / Drayage / Flatbed / Expedited. Weights in kg, volume in CBM, dates YYYY-MM-DD. Omit anything not stated.\n\nINQUIRY:\n${payload.text}`;
   else if (task === 'draft_quote_email') prompt = `Write a professional cover email to the client for this freight quotation. Keep every number exactly as given. Plain text, no markdown.\n\nQUOTATION JSON:\n${JSON.stringify({ quote: payload.quote?.quote, client: payload.quote?.client, totals: payload.totals, company: payload.company })}\n\nA starting draft:\n${payload.defaultDraft}`;
   else if (task === 'extract_booking') prompt = `Extract booking details from these shipper instructions. Reply with ONLY a JSON object using any of these keys: ${JSON.stringify(payload.fields)}. ` +
     `"mode" one of ${JSON.stringify(payload.modes)}; "containers" = [{"qty":"2","type":"40' High Cube (40HC)"}] using standard type names like "20' Dry (20GP)", "40' Reefer HC (40RH)" (add "temp" for reefers); "cargo" = [{"desc","hs","gross","wunit":"KG","vol","vunit":"CBM","haz":bool,"un","imo"}]; ` +
@@ -950,6 +955,7 @@ app.ready = () => READY || (READY = (async () => {
   if (process.env.DEMO_SEED === '1') await require('./demo-seed').seed(app, pool).catch(e => console.error('Demo data:', e.message));
   if (process.env.DEMO_SEED === '1') await require('./demo-seed').seedBulk(app, pool).catch(e => console.error('Demo data (bulk):', e.message));
   if (process.env.DEMO_SEED === '1') await require('./demo-seed').seedCrm(app, pool).catch(e => console.error('Demo data (CRM):', e.message));
+  if (process.env.DEMO_SEED === '1') await require('./demo-seed').seedTruckImport(app, pool).catch(e => console.error('Demo data (trucking / import):', e.message));
 })().catch(e => { READY = null; throw e; }));
 module.exports = app;
 if (require.main === module) app.ready().then(() => { app.listen(PORT, () => console.log(`MGL Operations on http://localhost:${PORT}  (sign in at /login.html · portal / · Quotation /quotation.html , Booking at /booking.html , CRM at /crm.html , Dock Receipt at /doc-receipt.html , Dashboard at /dashboard.html , Documentation at /documentation.html , Invoice at /invoice.html , API at /api)`)); }).catch(e => { console.error(e.message); process.exit(1); });

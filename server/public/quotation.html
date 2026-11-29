@@ -85,8 +85,16 @@ button,input,select,textarea{font:inherit;color:inherit}
 .btn-g:hover{background:var(--accent-soft)}
 .btn[disabled]{opacity:.45;pointer-events:none}
 /* modes */
-.modes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-@media(max-width:1000px){.modes{grid-template-columns:repeat(3,1fr)}}
+.modes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+@media(max-width:1100px){.modes{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:600px){.modes{grid-template-columns:repeat(2,1fr)}}
+.dirbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--field)}
+.seg button{border:0;background:none;padding:7px 16px;font:inherit;font-weight:600;font-size:13px;color:var(--muted);cursor:pointer}
+.seg button+button{border-left:1px solid var(--border)}
+.seg button.on{background:var(--accent);color:#fff}
+.seg button:disabled{cursor:not-allowed;opacity:.5}
+.dirbar .hint{font-size:12px;color:var(--muted)}
 .mode{position:relative;border:1px solid var(--border);border-radius:8px;padding:10px;cursor:pointer;display:flex;flex-direction:column;gap:6px;background:var(--field);color:var(--muted)}
 .mode input{position:absolute;opacity:0}
 .mode strong{color:var(--text);font-size:13px}.mode small{font-size:10.5px;line-height:1.25}
@@ -269,11 +277,12 @@ body.wide .aside{display:none}body.wide .layout{grid-template-columns:196px minm
 </div></section>
 
 <section class="card" id="c-mode"><h2><span class="num">3</span>Mode &amp; scope</h2>
-<div class="modes"><label class="mode"><input type="radio" name="qmode" value="FCL"><strong>FCL</strong><small>Full container</small></label><label class="mode"><input type="radio" name="qmode" value="LCL"><strong>LCL</strong><small>Consolidated / W/M</small></label><label class="mode"><input type="radio" name="qmode" value="OOG"><strong>OOG</strong><small>Open top / flat rack</small></label><label class="mode"><input type="radio" name="qmode" value="BB"><strong>Breakbulk</strong><small>Project & heavy lift</small></label><label class="mode"><input type="radio" name="qmode" value="RORO"><strong>RoRo</strong><small>Vehicles & rolling</small></label><label class="mode"><input type="radio" name="qmode" value="AIR"><strong>Air Freight</strong><small>Chargeable weight</small></label></div>
+<div class="modes"><label class="mode"><input type="radio" name="qmode" value="FCL"><strong>FCL</strong><small>Full container</small></label><label class="mode"><input type="radio" name="qmode" value="LCL"><strong>LCL</strong><small>Consolidated / W/M</small></label><label class="mode"><input type="radio" name="qmode" value="OOG"><strong>OOG</strong><small>Open top / flat rack</small></label><label class="mode"><input type="radio" name="qmode" value="BB"><strong>Breakbulk</strong><small>Project & heavy lift</small></label><label class="mode"><input type="radio" name="qmode" value="RORO"><strong>RoRo</strong><small>Vehicles & rolling</small></label><label class="mode"><input type="radio" name="qmode" value="AIR"><strong>Air Freight</strong><small>Chargeable weight</small></label><label class="mode"><input type="radio" name="qmode" value="TRUCK"><strong>Trucking</strong><small>USA local · FTL / LTL / dray</small></label></div>
+<div class="dirbar"><span class="f-label" style="font-weight:600;font-size:13px">Direction</span><div class="seg" role="group" aria-label="Direction"><button type="button" data-dir="Export">Export</button><button type="button" data-dir="Import">Import</button></div><span class="hint" id="dir-note"></span></div>
 <div class="g g3" style="margin-top:14px">
 <label class="f "><span data-lbl="quote.scope">Service scope</span><select data-b="quote.scope"></select></label>
-<label class="f "><span data-lbl="quote.incoterm">Incoterm</span><select data-b="quote.incoterm"><option value=""></option><option value="EXW">EXW</option><option value="FCA">FCA</option><option value="FAS">FAS</option><option value="FOB">FOB</option><option value="CFR">CFR</option><option value="CIF">CIF</option><option value="CPT">CPT</option><option value="CIP">CIP</option><option value="DAP">DAP</option><option value="DPU">DPU</option><option value="DDP">DDP</option></select></label>
-<label class="f "><span data-lbl="quote.inco_place">Named place (Incoterm)</span><input type="text" placeholder="e.g. Miami, FL" data-b="quote.inco_place"></label>
+<label class="f not-tr"><span data-lbl="quote.incoterm">Incoterm</span><select data-b="quote.incoterm"><option value=""></option><option value="EXW">EXW</option><option value="FCA">FCA</option><option value="FAS">FAS</option><option value="FOB">FOB</option><option value="CFR">CFR</option><option value="CIF">CIF</option><option value="CPT">CPT</option><option value="CIP">CIP</option><option value="DAP">DAP</option><option value="DPU">DPU</option><option value="DDP">DDP</option></select></label>
+<label class="f not-tr"><span data-lbl="quote.inco_place">Named place (Incoterm)</span><input type="text" placeholder="e.g. Miami, FL" data-b="quote.inco_place"></label>
 </div></section>
 
 <section class="card" id="c-route"><h2><span class="num">4</span>Routing &amp; service</h2>
@@ -283,9 +292,10 @@ body.wide .aside{display:none}body.wide .layout{grid-template-columns:196px minm
 <label class="f "><span data-lbl="quote.pod">Port of discharge<b>*</b></span><input type="text" placeholder="e.g. Jebel Ali (AEJEA)" data-b="quote.pod" data-req></label>
 <label class="f "><span data-lbl="quote.delivery">Final delivery</span><input type="text" placeholder="Door / city" data-b="quote.delivery"></label>
 <label class="f "><span data-lbl="quote.carrier">Carrier / airline</span><input type="text" placeholder="Proposed carrier" data-b="quote.carrier" list="carrierlist"></label>
-<label class="f "><span data-lbl="quote.routing">Routing</span><select data-b="quote.routing"><option value="Direct">Direct</option><option value="Transshipment">Transshipment</option></select></label>
+<label class="f not-tr"><span data-lbl="quote.routing">Routing</span><select data-b="quote.routing"><option value="Direct">Direct</option><option value="Transshipment">Transshipment</option></select></label>
+<label class="f tr-only"><span data-lbl="quote.miles">Distance (miles)</span><input type="number" placeholder="e.g. 662" data-b="quote.miles" min="0"><small class="hint">Drives per-mile rates</small></label>
 <label class="f "><span data-lbl="quote.via">Via (T/S port / hub)</span><input type="text" placeholder="e.g. Algeciras" data-b="quote.via"></label>
-<label class="f "><span data-lbl="quote.frequency">Frequency</span><select data-b="quote.frequency"><option value="Weekly">Weekly</option><option value="Twice weekly">Twice weekly</option><option value="Daily">Daily</option><option value="Fortnightly">Fortnightly</option><option value="Monthly">Monthly</option><option value="On request">On request</option></select></label>
+<label class="f not-tr"><span data-lbl="quote.frequency">Frequency</span><select data-b="quote.frequency"><option value="Weekly">Weekly</option><option value="Twice weekly">Twice weekly</option><option value="Daily">Daily</option><option value="Fortnightly">Fortnightly</option><option value="Monthly">Monthly</option><option value="On request">On request</option></select></label>
 <label class="f "><span data-lbl="quote.transit">Transit time (days)</span><input type="number" placeholder="e.g. 28" data-b="quote.transit" min="0"></label>
 <label class="f "><span data-lbl="quote.free_o">Free time origin (days)</span><input type="number" placeholder="e.g. 5" data-b="quote.free_o" min="0"><small class="hint">Detention / storage</small></label>
 <label class="f "><span data-lbl="quote.free_d">Free time destination (days)</span><input type="number" placeholder="e.g. 14" data-b="quote.free_d" min="0"><small class="hint">Demurrage + detention</small></label>
@@ -341,7 +351,7 @@ body.wide .aside{display:none}body.wide .layout{grid-template-columns:196px minm
 <section class="card"><h2><span class="num">2</span>Company (quotation letterhead)</h2><div class="g g3">
 <label class="f "><span data-lbl="company.name">Company name</span><input type="text" placeholder="" data-s="company.name"></label><label class="f "><span data-lbl="company.phone">Phone</span><input type="text" placeholder="" data-s="company.phone"></label><label class="f "><span data-lbl="company.email">Email</span><input type="text" placeholder="" data-s="company.email"></label><label class="f s2"><span data-lbl="company.addr">Address</span><input type="text" placeholder="" data-s="company.addr"></label><label class="f "><span data-lbl="company.web">Website</span><input type="text" placeholder="" data-s="company.web"></label><label class="f full"><span data-lbl="company.lic">Licence line</span><input type="text" placeholder="e.g. FMC OTI licence no. … / IATA CASS no. …" data-s="company.lic"></label><label class="f full"><span data-lbl="company.bank">Payment / bank instructions (shown on invoices)</span><textarea rows="2" placeholder="" data-s="company.bank"></textarea></label></div></section>
 <section class="card"><h2><span class="num">3</span>Quotation defaults</h2><div class="g g4">
-<label class="f "><span data-lbl="marginTarget">Target margin %</span><input type="number" placeholder="" data-s="marginTarget"></label><label class="f "><span data-lbl="validity.FCL">Validity FCL (days)</span><input type="number" placeholder="" data-s="validity.FCL"></label><label class="f "><span data-lbl="validity.LCL">Validity LCL (days)</span><input type="number" placeholder="" data-s="validity.LCL"></label><label class="f "><span data-lbl="validity.OOG">Validity OOG (days)</span><input type="number" placeholder="" data-s="validity.OOG"></label><label class="f "><span data-lbl="validity.BB">Validity Breakbulk (days)</span><input type="number" placeholder="" data-s="validity.BB"></label><label class="f "><span data-lbl="validity.RORO">Validity RoRo (days)</span><input type="number" placeholder="" data-s="validity.RORO"></label><label class="f "><span data-lbl="validity.AIR">Validity Air (days)</span><input type="number" placeholder="" data-s="validity.AIR"></label><label class="f "><span data-lbl="base">Default currency</span><select data-s="base"><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="AED">AED</option><option value="INR">INR</option><option value="CNY">CNY</option><option value="CAD">CAD</option><option value="MXN">MXN</option></select></label><label class="f "><span data-lbl="paper">PDF paper size</span><select data-s="paper"><option value="letter">US Letter</option><option value="a4">A4</option></select></label><label class="f s3"><span data-lbl="emailCc">Always CC on quotation emails</span><input type="text" placeholder="e.g. sales@miamigloballines.com, ops@…" data-s="emailCc"></label></div>
+<label class="f "><span data-lbl="marginTarget">Target margin %</span><input type="number" placeholder="" data-s="marginTarget"></label><label class="f "><span data-lbl="validity.FCL">Validity FCL (days)</span><input type="number" placeholder="" data-s="validity.FCL"></label><label class="f "><span data-lbl="validity.LCL">Validity LCL (days)</span><input type="number" placeholder="" data-s="validity.LCL"></label><label class="f "><span data-lbl="validity.OOG">Validity OOG (days)</span><input type="number" placeholder="" data-s="validity.OOG"></label><label class="f "><span data-lbl="validity.BB">Validity Breakbulk (days)</span><input type="number" placeholder="" data-s="validity.BB"></label><label class="f "><span data-lbl="validity.RORO">Validity RoRo (days)</span><input type="number" placeholder="" data-s="validity.RORO"></label><label class="f "><span data-lbl="validity.AIR">Validity Air (days)</span><input type="number" placeholder="" data-s="validity.AIR"></label><label class="f "><span data-lbl="validity.TRUCK">Validity Trucking (days)</span><input type="number" placeholder="" data-s="validity.TRUCK"></label><label class="f "><span data-lbl="base">Default currency</span><select data-s="base"><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="AED">AED</option><option value="INR">INR</option><option value="CNY">CNY</option><option value="CAD">CAD</option><option value="MXN">MXN</option></select></label><label class="f "><span data-lbl="paper">PDF paper size</span><select data-s="paper"><option value="letter">US Letter</option><option value="a4">A4</option></select></label><label class="f s3"><span data-lbl="emailCc">Always CC on quotation emails</span><input type="text" placeholder="e.g. sales@miamigloballines.com, ops@…" data-s="emailCc"></label></div>
 <div class="subhead">Rates of exchange — value of 1 unit in USD (update before quoting)</div><div class="g g4" id="fx"></div></section>
 <section class="card"><h2><span class="num">4</span>QuickBooks Online (API)</h2>
 <p class="note">Quotations post to QuickBooks as <b>Estimates</b> (DocNumber = quotation no., MGL Ref in the private note). The QuickBooks keys live on the server (<code>QBO_*</code> in the API's .env), never in this page. With PostgreSQL storage on, leave the endpoint blank — the API's <code>/api/qbo</code> route is used. Without any endpoint, "Push to QB" shows the exact Estimate JSON to copy.</p>
@@ -806,10 +816,28 @@ const MODES = {
   OOG: { name: 'OOG (Out of Gauge)', scopes: ['Port to Port (CY/CY)', 'Door to Port (SD/CY)', 'Port to Door (CY/SD)', 'Door to Door (SD/SD)'], eq: ["20' Open Top (20OT)", "40' Open Top (40OT)", "40' HC Open Top (40OH)", "20' Flat Rack (20FR)", "40' Flat Rack (40FR)", "40' Collapsible Flat Rack (40FC)", "40' Platform (40PL)"], eqTitle: 'OOG equipment', defEq: "40' Flat Rack (40FR)" },
   BB: { name: 'Breakbulk', scopes: ['Port to Port (FIO / liner terms)', 'Door to Port', 'Port to Door', 'Door to Door'] },
   RORO: { name: 'RoRo', scopes: ['Port to Port', 'Door to Port', 'Port to Door', 'Door to Door'], eq: ['Car / sedan', 'SUV / pickup', 'Van', 'Truck / tractor head', 'Trailer', 'Bus / coach', 'Excavator / construction', 'Agricultural machinery', 'Boat on trailer', 'Static cargo on Mafi', 'Other'], eqTitle: 'RoRo units', defEq: 'SUV / pickup' },
-  AIR: { name: 'Air Freight', scopes: ['Airport to Airport', 'Door to Airport', 'Airport to Door', 'Door to Door'] }
+  AIR: { name: 'Air Freight', scopes: ['Airport to Airport', 'Door to Airport', 'Airport to Door', 'Door to Door'] },
+  TRUCK: { name: 'Trucking (USA)', scopes: ['FTL — Full truckload', 'LTL — Less than truckload', 'Drayage — port / rail container', 'Flatbed / heavy haul', 'Expedited / hot shot'], eq: ["53' Dry van", "53' Reefer", "48' Flatbed", 'Step deck', 'RGN / lowboy', "Box truck (26')", 'Sprinter / cargo van', "20' Container on chassis", "40' Container on chassis", "45' Container on chassis", "Hot shot (40' gooseneck)"], eqTitle: 'Trucks / trailers', defEq: "53' Dry van" }
 };
+/* Direction: international modes are Export (from the USA) or Import (into the USA); Trucking is domestic US. */
+const DIRS = ['Export', 'Import'];
+const isTruck = q => q.mode === 'TRUCK';
+const isImp = q => !isTruck(q) && q.dir === 'Import';
+const dirOf = q => isTruck(q) ? 'Domestic' : (q.dir === 'Import' ? 'Import' : 'Export');
+const modeName = q => isTruck(q) ? MODES.TRUCK.name : `${MODES[q.mode].name} · ${dirOf(q)}`;
+const truckKind = sc => /^LTL/i.test(sc || '') ? 'LTL' : /^Dray/i.test(sc || '') ? 'DRAY' : /^Flat/i.test(sc || '') ? 'FLAT' : /^Exped/i.test(sc || '') ? 'EXP' : 'FTL';
+/* field labels change with the mode (trucking uses pick-up / delivery, air uses airports) */
+function LB(q) {
+  if (isTruck(q)) return { receipt: 'Pick-up address', pol: 'Pick-up (city, state / ZIP)', pod: 'Delivery (city, state / ZIP)', delivery: 'Delivery address', carrier: 'Trucking company', via: 'Extra stops', free_o: 'Free loading time (hours)', free_d: 'Free unloading time (hours)', ready: 'Pick-up date', fu: 'hours', polPh: 'e.g. Doral, FL 33166', podPh: 'e.g. Atlanta, GA 30336', from: 'Pick-up', to: 'Delivery' };
+  const air = q.mode === 'AIR', imp = isImp(q);
+  return { receipt: 'Place of receipt', pol: air ? 'Airport of departure' : 'Port of loading', pod: air ? 'Airport of destination' : 'Port of discharge', delivery: 'Final delivery', carrier: air ? 'Airline' : 'Carrier', via: air ? 'Via (hub airport)' : 'Via (T/S port)',
+    free_o: air ? 'Free storage origin (days)' : 'Free time origin (days)', free_d: air ? 'Free storage destination (days)' : 'Free time destination (days)', ready: 'Cargo ready date', fu: 'days',
+    polPh: air ? (imp ? 'e.g. PVG — Shanghai Pudong' : 'e.g. MIA — Miami Intl') : (imp ? 'e.g. Shanghai (CNSHA)' : 'e.g. Miami (USMIA)'), podPh: air ? (imp ? 'e.g. MIA — Miami Intl' : 'e.g. DXB — Dubai Intl') : (imp ? 'e.g. Miami (USMIA)' : 'e.g. Jebel Ali (AEJEA)'), from: 'Origin', to: 'Destination' };
+}
 const SEC = { O: 'Origin charges', F: 'Freight & surcharges', D: 'Destination charges' };
-const BASIS = ['Per container', 'Per W/M', 'Per CBM', 'Per ton', 'Per KG', 'Per unit', 'Per truck', 'Per B/L', 'Per AWB', 'Per shipment', 'Lump sum'];
+const SEC_T = { O: 'Pick-up charges', F: 'Line haul & surcharges', D: 'Delivery charges' };
+const secN = (s, q = R.quote) => (isTruck(q) ? SEC_T : SEC)[s];
+const BASIS = ['Per container', 'Per W/M', 'Per CBM', 'Per ton', 'Per KG', 'Per unit', 'Per truck', 'Per mile', 'Per hour', 'Per day', 'Per B/L', 'Per AWB', 'Per shipment', 'Lump sum'];
 const CUR = ['USD', 'EUR', 'GBP', 'AED', 'INR', 'CNY', 'CAD', 'MXN'];
 const CC = [
   ['PUP', 'O', 'Pick-up / pre-carriage trucking', 'Per truck'], ['OTHC', 'O', 'Origin terminal handling (THC)', 'Per container'], ['DOC', 'O', 'Export documentation fee', 'Per B/L'],
@@ -821,7 +849,16 @@ const CC = [
   ['WRS', 'F', 'War risk / emergency surcharge', 'Per container'], ['OOGS', 'F', 'Out-of-gauge surcharge', 'Per container'], ['HLS', 'F', 'Heavy lift surcharge', 'Per ton'],
   ['AFR', 'F', 'Air freight', 'Per KG'], ['FSC', 'F', 'Fuel surcharge (air)', 'Per KG'], ['SSC', 'F', 'Security surcharge (air)', 'Per KG'], ['INS', 'F', 'Cargo insurance (all-risk)', 'Lump sum'],
   ['DTHC', 'D', 'Destination terminal handling', 'Per container'], ['DO', 'D', 'Delivery order / release', 'Per B/L'], ['CCI', 'D', 'Import customs clearance', 'Per shipment'],
-  ['CFSD', 'D', 'Destination CFS / devanning', 'Per W/M'], ['DHC', 'D', 'Destination airport handling', 'Per KG'], ['STVD', 'D', 'Stevedoring (destination)', 'Per ton'], ['DEL', 'D', 'Delivery trucking', 'Per truck']
+  ['CFSD', 'D', 'Destination CFS / devanning', 'Per W/M'], ['DHC', 'D', 'Destination airport handling', 'Per KG'], ['STVD', 'D', 'Stevedoring (destination)', 'Per ton'], ['DEL', 'D', 'Delivery trucking', 'Per truck'],
+  // import (into the USA)
+  ['ISF', 'D', 'ISF 10+2 filing', 'Per shipment'], ['CBOND', 'D', 'Customs bond (single entry)', 'Per shipment'], ['PGA', 'D', 'FDA / USDA / PGA filing', 'Per shipment'],
+  ['CEXAM', 'D', 'CBP exam / inspection (at cost)', 'Lump sum'], ['DUTY', 'D', 'Duties & taxes (advanced at cost)', 'Lump sum'], ['IDOC', 'D', 'Import handling & documentation', 'Per B/L'],
+  // trucking & drayage
+  ['LH', 'F', 'Line haul (trucking)', 'Per truck'], ['FSCT', 'F', 'Fuel surcharge (trucking)', 'Per truck'], ['TONU', 'F', 'Truck ordered not used (TONU)', 'Per truck'],
+  ['HAZT', 'F', 'Hazmat surcharge (trucking)', 'Per truck'], ['TOLL', 'F', 'Tolls / scale tickets', 'Lump sum'], ['CHAS', 'F', 'Chassis rental', 'Per day'],
+  ['PREP', 'O', 'Pre-pull / yard pull', 'Per container'], ['PIER', 'O', 'Pier pass / clean truck fee', 'Per container'], ['DETO', 'O', 'Detention at pick-up (after free time)', 'Per hour'], ['LIFTO', 'O', 'Liftgate at pick-up', 'Per shipment'],
+  ['DETD', 'D', 'Detention at delivery (after free time)', 'Per hour'], ['LIFT', 'D', 'Liftgate at delivery', 'Per shipment'], ['LUMP', 'D', 'Lumper / unloading', 'Per shipment'],
+  ['INSD', 'D', 'Inside / residential delivery', 'Per shipment'], ['STOP', 'D', 'Additional stop', 'Per shipment'], ['YARD', 'D', 'Yard storage', 'Per day']
 ].map(([code, sec, name, basis]) => ({ code, sec, name, basis }));
 const CCM = Object.fromEntries(CC.map(c => [c.code, c]));
 const TPL = {
@@ -832,7 +869,27 @@ const TPL = {
   RORO: ['PUP', 'TITLE', 'WHF', 'DOC', 'AES', ['OFR', 'Per unit'], ['BAF', 'Per unit'], ['DTHC', 'Per unit'], 'DO', 'DEL'],
   AIR: ['PUP', 'SCR', 'OHC', ['AWB', 'Per AWB'], 'AES', 'AFR', 'FSC', 'SSC', 'DHC', 'CCI', 'DEL']
 };
-const CARRIERS = ['MSC', 'Maersk', 'CMA CGM', 'COSCO', 'Hapag-Lloyd', 'ONE', 'Evergreen', 'HMM', 'Yang Ming', 'ZIM', 'Seaboard Marine', 'Crowley', 'King Ocean', 'BBC Chartering', 'AAL Shipping', 'SAL Heavy Lift', 'Wallenius Wilhelmsen', 'Höegh Autoliners', 'Grimaldi', 'ARC', 'American Airlines Cargo', 'Delta Cargo', 'United Cargo', 'LATAM Cargo', 'Avianca Cargo', 'Emirates SkyCargo', 'Qatar Airways Cargo', 'Lufthansa Cargo', 'Turkish Cargo', 'Atlas Air'];
+/* Import into the USA: no AES / export docs; ISF (ocean), customs clearance and bond at destination */
+const TPL_IMP = {
+  FCL: ['PUP', 'OTHC', 'OFR', 'BAF', 'LSS', 'DTHC', 'DO', 'ISF', 'CCI', 'CBOND', 'IDOC', 'DEL', 'CHAS'],
+  LCL: ['PUP', 'CFSO', ['OFR', 'Per W/M'], ['BAF', 'Per W/M'], 'CFSD', 'DO', 'ISF', 'CCI', 'CBOND', 'IDOC', 'DEL'],
+  OOG: ['PUP', 'OTHC', 'LASH', 'OFR', 'BAF', 'OOGS', 'DTHC', 'DO', 'ISF', 'CCI', 'CBOND', 'IDOC', 'DEL'],
+  BB: ['PUP', 'STVO', ['OFR', 'Per W/M'], ['BAF', 'Per W/M'], 'HLS', 'STVD', 'DO', 'ISF', 'CCI', 'CBOND', 'IDOC', 'DEL'],
+  RORO: ['PUP', ['OFR', 'Per unit'], ['BAF', 'Per unit'], ['DTHC', 'Per unit'], 'DO', 'ISF', 'CCI', 'CBOND', 'IDOC', 'DEL'],
+  AIR: ['PUP', 'OHC', ['AWB', 'Per AWB'], 'AFR', 'FSC', 'SSC', 'DHC', 'CCI', 'CBOND', 'IDOC', 'DEL']
+};
+/* Trucking (US domestic) by service type */
+const TPL_TRUCK = {
+  FTL: ['LH', 'FSCT', 'DETO', 'DETD'],
+  LTL: [['LH', 'Per shipment'], ['FSCT', 'Per shipment'], 'LIFT', 'INSD'],
+  DRAY: [['LH', 'Per container'], ['FSCT', 'Per container'], 'PIER', 'CHAS', 'PREP', 'DETD'],
+  FLAT: ['LH', 'FSCT', ['PERM', 'Per truck'], 'TOLL', 'DETO', 'DETD'],
+  EXP: ['LH', 'FSCT']
+};
+const TRUCK_ONLY = new Set(['LH', 'FSCT', 'TONU', 'HAZT', 'TOLL', 'DETO', 'LIFTO', 'LIFT', 'LUMP', 'INSD', 'STOP']);
+const TRUCK_OK = new Set([...TRUCK_ONLY, 'CHAS', 'PREP', 'PIER', 'DETD', 'YARD', 'PERM', 'INS', 'OTH']);
+const tplFor = q => isTruck(q) ? TPL_TRUCK[truckKind(q.scope)] : isImp(q) ? TPL_IMP[q.mode] : TPL[q.mode];
+const CARRIERS = ['J.B. Hunt', 'Schneider', 'Landstar', 'XPO (LTL)', 'Old Dominion (LTL)', 'Estes (LTL)', 'MSC', 'Maersk', 'CMA CGM', 'COSCO', 'Hapag-Lloyd', 'ONE', 'Evergreen', 'HMM', 'Yang Ming', 'ZIM', 'Seaboard Marine', 'Crowley', 'King Ocean', 'BBC Chartering', 'AAL Shipping', 'SAL Heavy Lift', 'Wallenius Wilhelmsen', 'Höegh Autoliners', 'Grimaldi', 'ARC', 'American Airlines Cargo', 'Delta Cargo', 'United Cargo', 'LATAM Cargo', 'Avianca Cargo', 'Emirates SkyCargo', 'Qatar Airways Cargo', 'Lufthansa Cargo', 'Turkish Cargo', 'Atlas Air'];
 const DEF_TERMS = [
   'Rates are valid until the date shown and subject to space and equipment availability at the time of booking.',
   'Rates are subject to carrier GRI, PSS, bunker and currency adjustments unless stated as fixed.',
@@ -845,7 +902,7 @@ const DEF_TERMS = [
 ];
 const DEF_S = { prefix: 'MGL', nextSeq: 1, digits: '5', resetYearly: true, lastYear: null,
   company: { name: 'Miami Global Lines', addr: 'Miami, Florida, USA', phone: '', email: '', web: '', lic: '', bank: '' },
-  marginTarget: 12, validity: { FCL: 14, LCL: 14, OOG: 14, BB: 21, RORO: 14, AIR: 7 }, base: 'USD',
+  marginTarget: 12, validity: { FCL: 14, LCL: 14, OOG: 14, BB: 21, RORO: 14, AIR: 7, TRUCK: 7 }, base: 'USD',
   fx: { USD: 1, EUR: 1.08, GBP: 1.27, AED: 0.2723, INR: 0.0119, CNY: 0.138, CAD: 0.72, MXN: 0.05 },
   qb: { env: 'sandbox', realm: '', endpoint: '', key: '', defItem: 'Freight Services', map: {} }, ai: { endpoint: '', key: '' },
   storage: { mode: 'local', url: '', key: '', user: '' }, paper: 'letter', emailCc: '' };
@@ -873,7 +930,7 @@ function blank(ref) {
   const m = 'FCL';
   return { ref, created: today(), updated: new Date().toISOString(),
     client: { terms: 'Net 30' },
-    quote: { rev: 1, date: today(), valid: addDays(today(), num(S.validity[m]) || 14), status: 'Draft', rate_type: 'Spot', currency: S.base || 'USD', mode: m, scope: MODES[m].scopes[0], routing: 'Direct', frequency: 'Weekly', equipment: [{ qty: 1, type: MODES[m].defEq }], charges: [], terms: DEF_TERMS.map(t => ({ on: true, t })), revs: [] },
+    quote: { rev: 1, date: today(), valid: addDays(today(), num(S.validity[m]) || 14), status: 'Draft', rate_type: 'Spot', currency: S.base || 'USD', mode: m, dir: 'Export', scope: MODES[m].scopes[0], routing: 'Direct', frequency: 'Weekly', equipment: [{ qty: 1, type: MODES[m].defEq }], charges: [], terms: DEF_TERMS.map(t => ({ on: true, t })), revs: [] },
     job: { stage: 'QUOTATION' } };
 }
 /* ======================= data layer: browser cache + PostgreSQL API ======================= */
@@ -950,20 +1007,22 @@ function metrics(rec = R) {
   const cont = ['FCL', 'OOG'].includes(m) ? eq.reduce((s, e) => s + num(e.qty), 0) : 0;
   const teu = ['FCL', 'OOG'].includes(m) ? eq.reduce((s, e) => s + num(e.qty) * (/^20/.test(e.type) ? 1 : /^4/.test(e.type) ? 2 : 0), 0) : 0;
   const units = m === 'RORO' ? eq.reduce((s, e) => s + num(e.qty), 0) : 0;
+  const trucks = m === 'TRUCK' ? eq.reduce((s, e) => s + num(e.qty), 0) : 0;
   const kg = num(q.gross), cbm = num(q.vol), wm = r2(Math.max(kg / 1000, cbm));
   const chg = Math.ceil(Math.max(kg, cbm * 166.67) * 2) / 2;
-  return { m, cont, teu, units, kg, cbm, wm, chg, pcs: num(q.pcs) };
+  return { m, cont, teu, units, trucks, miles: num(q.miles), kg, cbm, wm, chg, pcs: num(q.pcs) };
 }
 function autoQty(basis, rec = R) {
   const x = metrics(rec);
   switch (basis) {
-    case 'Per container': return x.m === 'RORO' ? (x.units || 1) : (x.cont || 1);
-    case 'Per truck': return ['FCL', 'OOG'].includes(x.m) ? (x.cont || 1) : 1;
+    case 'Per container': return x.m === 'RORO' ? (x.units || 1) : x.m === 'TRUCK' ? (x.trucks || 1) : (x.cont || 1);
+    case 'Per truck': return ['FCL', 'OOG'].includes(x.m) ? (x.cont || 1) : x.m === 'TRUCK' ? (x.trucks || 1) : 1;
+    case 'Per mile': return r2((x.miles || 1) * (x.trucks || 1));
     case 'Per W/M': return Math.max(x.m === 'LCL' ? 1 : 0, x.wm) || 1;
     case 'Per CBM': return x.cbm || 1;
     case 'Per ton': return r2(x.kg / 1000) || 1;
     case 'Per KG': return (x.m === 'AIR' ? x.chg : x.kg) || 1;
-    case 'Per unit': return x.m === 'RORO' ? (x.units || 1) : (x.pcs || x.cont || 1);
+    case 'Per unit': return x.m === 'RORO' ? (x.units || 1) : x.m === 'TRUCK' ? (x.trucks || 1) : (x.pcs || x.cont || 1);
     default: return 1;
   }
 }
@@ -982,6 +1041,7 @@ const lane = (rec = R) => `${rec.quote.pol || '—'} → ${rec.quote.pod || '—
 function eqSummary(rec = R) {
   const q = rec.quote, x = metrics(rec);
   if (['FCL', 'OOG', 'RORO'].includes(q.mode)) return (q.equipment || []).filter(e => e.type).map(e => `${e.qty || 1}x${(String(e.type).match(/\((.+)\)/) || [, e.type])[1]}`).join(' + ');
+  if (q.mode === 'TRUCK') return [(q.equipment || []).filter(e => e.type).map(e => `${e.qty || 1} x ${e.type}`).join(' + '), x.miles && `${x.miles.toLocaleString()} miles`].filter(Boolean).join(' · ');
   if (q.mode === 'AIR') return x.chg ? `${x.pcs ? x.pcs + ' pcs · ' : ''}${x.chg} kg chargeable` : '';
   return x.wm ? `${x.wm} W/M (${x.kg} kg / ${x.cbm} CBM)` : '';
 }
@@ -1001,17 +1061,22 @@ function renderScope() {
   sel.value = R.quote.scope;
 }
 function renderMode() {
-  const m = R.quote.mode, M = MODES[m], air = m === 'AIR';
+  const q = R.quote, m = q.mode, M = MODES[m], tr = isTruck(q), L = LB(q);
   $$('[name=qmode]').forEach(r => r.checked = r.value === m);
   renderScope();
   $('#eq-wrap').hidden = !M.eq; $('#eq-title').textContent = M.eqTitle || '';
-  $('[data-lbl="quote.pol"]').innerHTML = (air ? 'Airport of departure' : 'Port of loading') + '<b>*</b>';
-  $('[data-lbl="quote.pod"]').innerHTML = (air ? 'Airport of destination' : 'Port of discharge') + '<b>*</b>';
-  $('[data-b="quote.pol"]').placeholder = air ? 'e.g. MIA — Miami Intl' : 'e.g. Miami (USMIA)';
-  $('[data-b="quote.pod"]').placeholder = air ? 'e.g. DXB — Dubai Intl' : 'e.g. Jebel Ali (AEJEA)';
-  $('[data-lbl="quote.via"]').textContent = air ? 'Via (hub airport)' : 'Via (T/S port)';
-  $('[data-lbl="quote.free_o"]').textContent = air ? 'Free storage origin (days)' : 'Free time origin (days)';
-  $('[data-lbl="quote.free_d"]').textContent = air ? 'Free storage destination (days)' : 'Free time destination (days)';
+  $$('[data-dir]').forEach(b => { b.classList.toggle('on', !tr && dirOf(q) === b.dataset.dir); b.disabled = tr; });
+  $('#dir-note').textContent = tr ? 'Trucking is a domestic US move — no export or import filing applies.' : isImp(q) ? 'Import into the USA — ISF (ocean), customs entry and bond are priced at destination.' : 'Export from the USA — AES/EEI filing and export documents apply.';
+  $$('.tr-only').forEach(e => e.hidden = !tr); $$('.not-tr').forEach(e => e.hidden = tr);
+  $('[data-lbl="quote.pol"]').innerHTML = esc(L.pol) + '<b>*</b>';
+  $('[data-lbl="quote.pod"]').innerHTML = esc(L.pod) + '<b>*</b>';
+  $('[data-b="quote.pol"]').placeholder = L.polPh; $('[data-b="quote.pod"]').placeholder = L.podPh;
+  ['receipt', 'delivery', 'carrier', 'via', 'free_o', 'free_d', 'ready'].forEach(k => { const e = $(`[data-lbl="quote.${k}"]`); if (e) e.textContent = L[k]; });
+  $('[data-b="quote.carrier"]').placeholder = tr ? 'Proposed trucker' : 'Proposed carrier';
+  const ph = (k, t) => { const e = $(`[data-b="quote.${k}"]`); if (e) e.placeholder = t; }, hint = (k, t) => { const e = $(`[data-b="quote.${k}"]`)?.closest('label')?.querySelector('.hint'); if (e) e.textContent = t; };
+  ph('receipt', tr ? 'Street address, city, ZIP' : 'Door / city / CFS'); ph('delivery', tr ? 'Street address, city, ZIP' : 'Door / city'); ph('via', tr ? 'e.g. Orlando, FL' : 'e.g. Algeciras');
+  ph('free_o', tr ? 'e.g. 2' : 'e.g. 5'); ph('free_d', tr ? 'e.g. 2' : 'e.g. 14'); ph('transit', tr ? 'e.g. 2' : 'e.g. 28');
+  hint('free_o', tr ? 'Then detention per hour' : 'Detention / storage'); hint('free_d', tr ? 'Then detention per hour' : 'Demurrage + detention');
   renderEq();
 }
 function renderEq() {
@@ -1024,17 +1089,18 @@ function renderMetrics() {
   const x = metrics(), m = x.m, cells = [];
   if (['FCL', 'OOG'].includes(m)) cells.push(['Containers', x.cont], ['TEU', x.teu, 1]);
   if (m === 'RORO') cells.push(['Units', x.units, 1]);
-  cells.push(['Gross weight', x.kg.toLocaleString() + ' kg'], ['Volume', x.cbm + ' CBM']);
+  if (m === 'TRUCK') cells.push(['Trucks', x.trucks], ['Distance', x.miles ? x.miles.toLocaleString() + ' mi' : '—', 1], ['Gross weight', `${x.kg.toLocaleString()} kg · ${Math.round(x.kg * 2.20462).toLocaleString()} lb`]);
+  else cells.push(['Gross weight', x.kg.toLocaleString() + ' kg'], ['Volume', x.cbm + ' CBM']);
   if (['LCL', 'BB'].includes(m)) cells.push(['Freight tons (W/M)', x.wm, 1]);
   if (m === 'AIR') cells.push(['Volumetric (÷6000)', Math.round(x.cbm * 166.67).toLocaleString() + ' kg'], ['Chargeable weight', x.chg.toLocaleString() + ' kg', 1]);
   $('#metrics').innerHTML = cells.map(([k, v, h]) => `<div class="${h ? 'hl' : ''}"><small>${k}</small><strong>${v}</strong></div>`).join('');
 }
-function codeOpts(sec, cur) { return CC.filter(c => c.sec === sec).map(c => `<option value="${c.code}" ${c.code === cur ? 'selected' : ''}>${c.code} — ${esc(c.name)}</option>`).join('') + `<option value="OTH" ${cur === 'OTH' ? 'selected' : ''}>OTH — Other</option>`; }
+function codeOpts(sec, cur) { const tr = isTruck(R.quote); return CC.filter(c => c.sec === sec && (c.code === cur || (tr ? TRUCK_OK.has(c.code) : !TRUCK_ONLY.has(c.code)))).map(c => `<option value="${c.code}" ${c.code === cur ? 'selected' : ''}>${c.code} — ${esc(c.name)}</option>`).join('') + `<option value="OTH" ${cur === 'OTH' ? 'selected' : ''}>OTH — Other</option>`; }
 function renderCharges() {
   const ch = R.quote.charges || [], qc = R.quote.currency;
   let h = '';
   for (const sec of ['O', 'F', 'D']) {
-    h += `<tr class="sec"><td colspan="10">${SEC[sec]} <button class="btn btn-g btn-s" data-act="add-chg" data-sec="${sec}" style="margin-left:8px">＋ Add line</button></td></tr>`;
+    h += `<tr class="sec"><td colspan="10">${secN(sec)} <button class="btn btn-g btn-s" data-act="add-chg" data-sec="${sec}" style="margin-left:8px">＋ Add line</button></td></tr>`;
     ch.forEach((r, i) => { if (r.sec !== sec) return;
       h += `<tr data-i="${i}"><td><select class="tin" data-c="code">${codeOpts(sec, r.code)}</select></td><td><input class="tin" data-c="desc" value="${esc(r.desc)}"></td>
 <td><select class="tin" data-c="basis">${BASIS.map(b => `<option ${b === r.basis ? 'selected' : ''}>${b}</option>`).join('')}</select></td>
@@ -1043,7 +1109,7 @@ function renderCharges() {
 <td class="n int"><input class="tin" data-c="buy" value="${esc(r.buy ?? '')}" inputmode="decimal" placeholder="0.00"></td>
 <td class="n"><input class="tin" data-c="sell" value="${esc(r.sell ?? '')}" inputmode="decimal" placeholder="0.00"></td>
 <td class="n amt"></td><td class="n mg int"></td><td><button class="rm" data-act="rm-chg" title="Remove line">✕</button></td></tr>`; });
-    h += `<tr class="sub" data-sub="${sec}"><td colspan="7" class="n">Subtotal ${SEC[sec].toLowerCase()}</td><td class="n amt"></td><td class="n mg int"></td><td></td></tr>`;
+    h += `<tr class="sub" data-sub="${sec}"><td colspan="7" class="n">Subtotal ${secN(sec).toLowerCase()}</td><td class="n amt"></td><td class="n mg int"></td><td></td></tr>`;
   }
   h += `<tr class="sec" data-sub="T"><td colspan="7" class="n" style="font-size:13.5px">TOTAL (${qc})</td><td class="n amt" style="font-size:14px"></td><td class="n mg int"></td><td></td></tr>`;
   $('#chg tbody').innerHTML = h; updCharges();
@@ -1067,7 +1133,7 @@ function renderTerms() {
 function renderSummary() {
   const q = R.quote, t = totals(), x = metrics(), qc = q.currency, tgt = num(S.marginTarget) || 12, st = qStatus(), dl = daysTo(q.valid);
   $('#refv').textContent = R.ref;
-  $('#s-mode').textContent = `${MODES[q.mode].name} · ${qno()}`;
+  $('#s-mode').textContent = `${modeName(q)} · ${qno()}`;
   $('#s-from').textContent = q.pol || 'Origin'; $('#s-to').textContent = q.pod || 'Destination';
   $('#s-meta').textContent = [q.carrier, q.transit && `~${q.transit} days`, q.scope].filter(Boolean).join(' · ') || 'Fill routing to see the lane';
   const row = (k, v, c = '') => `<div class="sr ${c}"><span>${k}</span><strong>${v}</strong></div>`;
@@ -1140,20 +1206,21 @@ function docHTML(type = 'quote', rec = R) {
   const head = `<div class="lh"><div class="brand">${logo ? `<img src="${logo}" alt="${esc(co.name)}">` : `<h2>${esc(co.name)}</h2>`}<div>${esc(co.addr)}</div><div>${esc([co.phone, co.email, co.web].filter(Boolean).join(' · '))}</div>${co.lic ? `<div style="font-size:11px;color:#667085">${esc(co.lic)}</div>` : ''}</div>
 <div class="t"><h3>FREIGHT QUOTATION</h3><div class="mono"><b>${qno(rec)}</b></div><div>MGL Ref: <span class="mono">${esc(rec.ref)}</span></div><div>Date: ${fmtD(q.date)}</div><div><b>Valid until: ${fmtD(q.valid)}</b></div></div></div>`;
   const parties = `<div class="two"><div class="box"><h4>Prepared for</h4><b>${esc(c.company || '')}</b><br>${esc(c.contact || '')}${c.contact ? '<br>' : ''}${esc(c.addr || '').replace(/\n/g, '<br>')}<br>${esc(c.email || '')} ${esc(c.phone || '')}</div>
-<div class="box"><h4>Shipment</h4><b>${esc(MODES[q.mode].name)}</b> · ${esc(q.scope || '')}${q.incoterm ? ` · ${esc(q.incoterm)} ${esc(q.inco_place || '')}` : ''}<br>${esc(q.commodity || '')}${q.hs ? ` (HS ${esc(q.hs)})` : ''}${q.dg ? ` · <b>DG</b> class ${esc(q.imo || '?')} ${esc(q.un || '')}` : ''}<br>${esc(eqSummary(rec))}${x.kg ? ` · ${x.kg.toLocaleString()} kg` : ''}${x.cbm ? ` · ${x.cbm} CBM` : ''}</div></div>`;
+<div class="box"><h4>Shipment</h4><b>${esc(modeName(q))}</b> · ${esc(q.scope || '')}${q.incoterm ? ` · ${esc(q.incoterm)} ${esc(q.inco_place || '')}` : ''}<br>${esc(q.commodity || '')}${q.hs ? ` (HS ${esc(q.hs)})` : ''}${q.dg ? ` · <b>DG</b> class ${esc(q.imo || '?')} ${esc(q.un || '')}` : ''}<br>${esc(eqSummary(rec))}${x.kg ? ` · ${x.kg.toLocaleString()} kg` : ''}${x.cbm ? ` · ${x.cbm} CBM` : ''}</div></div>`;
   const kv = (k, v) => v ? `<div><small>${k}</small>${esc(v)}</div>` : '';
-  const route = `<div class="kv">${kv('Place of receipt', q.receipt)}${kv(air ? 'Airport of departure' : 'Port of loading', q.pol)}${kv(air ? 'Airport of destination' : 'Port of discharge', q.pod)}${kv('Final delivery', q.delivery)}${kv(air ? 'Airline' : 'Carrier', q.carrier)}${kv('Routing', q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing)}${kv('Transit time', q.transit && q.transit + ' days (est.)')}${kv('Frequency', q.frequency)}${kv('Free time origin', q.free_o && q.free_o + ' days')}${kv('Free time destination', q.free_d && q.free_d + ' days')}${kv('Cargo ready', fmtD(q.ready))}${kv('Rate type', q.rate_type)}</div>`;
+  const LL = LB(q), tr = isTruck(q);
+  const route = `<div class="kv">${kv(LL.receipt, q.receipt)}${kv(LL.pol, q.pol)}${kv(LL.pod, q.pod)}${kv(LL.delivery, q.delivery)}${kv(LL.carrier, q.carrier)}${tr ? kv('Distance', q.miles && q.miles + ' miles') + kv('Extra stops', q.via) : kv('Routing', q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing)}${kv('Transit time', q.transit && q.transit + ' days (est.)')}${tr ? '' : kv('Frequency', q.frequency)}${kv(tr ? 'Free loading time' : 'Free time origin', q.free_o && q.free_o + ' ' + LL.fu)}${kv(tr ? 'Free unloading time' : 'Free time destination', q.free_d && q.free_d + ' ' + LL.fu)}${kv(tr ? 'Pick-up date' : 'Cargo ready', fmtD(q.ready))}${kv('Rate type', q.rate_type)}</div>`;
   let rows = '';
   for (const s of ['O', 'F', 'D']) {
     const L = q.charges.filter(r => r.sec === s && num(r.sell)); if (!L.length) continue;
-    rows += `<tr><td colspan="5" style="font-weight:700;background:#F2F5FB">${SEC[s]}</td></tr>` + L.map(r => { const a = lineAmt(r, rec); return `<tr><td>${esc(r.desc || CCM[r.code]?.name || r.code)}</td><td>${esc(r.basis)}</td><td class="n">${a.qty}</td><td class="n">${money(num(r.sell), r.cur)}${r.cur !== qc ? `<br><small style="color:#667085">@ ${r2(fx(r.cur) / fx(qc) * 10000) / 10000}</small>` : ''}</td><td class="n">${money(a.sell, qc)}</td></tr>`; }).join('') +
+    rows += `<tr><td colspan="5" style="font-weight:700;background:#F2F5FB">${secN(s, q)}</td></tr>` + L.map(r => { const a = lineAmt(r, rec); return `<tr><td>${esc(r.desc || CCM[r.code]?.name || r.code)}</td><td>${esc(r.basis)}</td><td class="n">${a.qty}</td><td class="n">${money(num(r.sell), r.cur)}${r.cur !== qc ? `<br><small style="color:#667085">@ ${r2(fx(r.cur) / fx(qc) * 10000) / 10000}</small>` : ''}</td><td class="n">${money(a.sell, qc)}</td></tr>`; }).join('') +
       `<tr class="st"><td colspan="4" class="n">Subtotal</td><td class="n">${money(t[s].sell, qc)}</td></tr>`;
   }
   const terms = (q.terms || []).filter(x => x.on && x.t.trim());
   return `<div class="qdoc">${head}${parties}${route}<table><thead><tr><th>Charge</th><th>Basis</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount (${qc})</th></tr></thead><tbody>${rows}<tr class="gt"><td colspan="4" class="n">TOTAL (${qc})</td><td class="n">${money(t.sell, qc)}</td></tr></tbody></table>
 ${q.notes ? `<div class="box" style="margin-bottom:12px"><h4>Notes</h4>${esc(q.notes).replace(/\n/g, '<br>')}</div>` : ''}
 ${terms.length ? `<div><b>Terms &amp; conditions</b><ol>${terms.map(x => `<li>${esc(x.t)}</li>`).join('')}</ol></div>` : ''}
-<p style="margin-top:12px">To confirm, reply quoting <b class="mono">${qno(rec)}</b> with your cargo ready date. Payment terms: ${esc(c.terms || 'as agreed')}.</p>
+<p style="margin-top:12px">To confirm, reply quoting <b class="mono">${qno(rec)}</b> with your ${isTruck(q) ? "pick-up date and address" : "cargo ready date"}. Payment terms: ${esc(c.terms || 'as agreed')}.</p>
 <div class="sign"><div>For ${esc(co.name)}${q.sales ? ' — ' + esc(q.sales) : ''}</div><div>Accepted by client (name, signature, date)</div></div></div>`;
 }
 function printDoc(html, title) {
@@ -1163,21 +1230,21 @@ function printDoc(html, title) {
 }
 function plainQuote(short) {
   const q = R.quote, c = R.client, t = totals(), qc = q.currency, first = (c.contact || '').split(' ')[0];
-  const L = [`Dear ${first || 'Sir/Madam'},`, '', `Thank you for your inquiry. Please find our quotation ${qno()} for ${q.commodity || 'your cargo'} from ${q.pol || '—'} to ${q.pod || '—'} by ${MODES[q.mode].name}${eqSummary() ? ` (${eqSummary()})` : ''}.`, ''];
+  const L = [`Dear ${first || 'Sir/Madam'},`, '', `Thank you for your inquiry. Please find our quotation ${qno()} for ${q.commodity || 'your cargo'} from ${q.pol || '—'} to ${q.pod || '—'} by ${isTruck(q) ? 'truck' : MODES[q.mode].name + ' (' + dirOf(q).toLowerCase() + ')'}${eqSummary() ? ` (${eqSummary()})` : ''}.`, ''];
   L.push(`• Service: ${[q.scope, q.carrier, q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing].filter(Boolean).join(' · ')}`);
   if (q.transit) L.push(`• Transit time: approx. ${q.transit} days${q.frequency ? ' · ' + q.frequency + ' service' : ''}`);
-  if (q.free_o || q.free_d) L.push(`• Free time: ${[q.free_o && q.free_o + ' days origin', q.free_d && q.free_d + ' days destination'].filter(Boolean).join(' / ')}`);
+  const fu = LB(q).fu; if (q.free_o || q.free_d) L.push(`• Free time: ${[q.free_o && `${q.free_o} ${fu} ${isTruck(q) ? 'loading' : 'origin'}`, q.free_d && `${q.free_d} ${fu} ${isTruck(q) ? 'unloading' : 'destination'}`].filter(Boolean).join(' / ')}`);
   L.push(`• Total: ${money(t.sell, qc)}`, `• Valid until: ${fmtD(q.valid)}`);
   if (!short) {
     L.push('', 'Charges:');
-    for (const s of ['O', 'F', 'D']) { const rows = q.charges.filter(r => r.sec === s && num(r.sell)); if (!rows.length) continue; L.push(`  ${SEC[s]}`); rows.forEach(r => { const a = lineAmt(r); L.push(`   - ${r.desc || r.code}: ${a.qty} x ${money(num(r.sell), r.cur)} ${r.basis.toLowerCase()} = ${money(a.sell, qc)}`); }); }
+    for (const s of ['O', 'F', 'D']) { const rows = q.charges.filter(r => r.sec === s && num(r.sell)); if (!rows.length) continue; L.push(`  ${secN(s, q)}`); rows.forEach(r => { const a = lineAmt(r); L.push(`   - ${r.desc || r.code}: ${a.qty} x ${money(num(r.sell), r.cur)} ${r.basis.toLowerCase()} = ${money(a.sell, qc)}`); }); }
     const tr = q.terms.filter(x => x.on).map(x => x.t); if (tr.length) { L.push('', 'Terms:'); tr.forEach((x, i) => L.push(`  ${i + 1}. ${x}`)); }
   }
   if (q.notes) L.push('', q.notes);
-  L.push('', `To proceed, simply reply "Confirmed" quoting ${qno()} with your cargo ready date and we will secure space.`, '', 'Best regards,', q.sales || '', S.company.name, [S.company.phone, S.company.email].filter(Boolean).join(' · '));
+  L.push('', `To proceed, simply reply "Confirmed" quoting ${qno()} with your ${isTruck(q) ? 'pick-up date and address' : 'cargo ready date'} and we will secure ${isTruck(q) ? 'a truck' : 'space'}.`, '', 'Best regards,', q.sales || '', S.company.name, [S.company.phone, S.company.email].filter(Boolean).join(' · '));
   return L.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
 }
-const subj = () => `Freight Quotation ${qno()} | ${lane()} | ${MODES[R.quote.mode].name}`;
+const subj = () => `${isTruck(R.quote) ? 'Trucking' : 'Freight'} Quotation ${qno()} | ${lane()} | ${modeName(R.quote)}`;
 
 /* ======================= PDF quotation ======================= */
 const pdfTxt = v => String(v ?? '').replace(/→/g, '->').replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/[✓✦]/g, '').replace(/[  ]/g, ' ').replace(/[^\x00-\xFF€–—‘’“”•…]/g, '');
@@ -1190,7 +1257,7 @@ function buildPDF(rec = R) {
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40;
   const q = rec.quote, c = rec.client, co = S.company, qc = q.currency, t = totals(rec), x = metrics(rec), air = q.mode === 'AIR';
   const BLUE = [0, 90, 170], NAVY = [15, 30, 61], GREY = [102, 112, 133], LINE = [222, 226, 233], SOFT = [242, 246, 251];
-  doc.setProperties({ title: `Freight Quotation ${qno(rec)}`, subject: `${lane(rec)} — ${MODES[q.mode].name}`, author: co.name, creator: 'MGL Freight Quotation' });
+  doc.setProperties({ title: `Freight Quotation ${qno(rec)}`, subject: `${lane(rec)} — ${modeName(q)}`, author: co.name, creator: 'MGL Freight Quotation' });
   const T = (str, X, Y, o = {}) => doc.text(pdfTxt(str), X, Y, o);
   const font = (st = 'normal', sz = 9, col = NAVY) => { doc.setFont('helvetica', st); doc.setFontSize(sz); doc.setTextColor(...col); };
   let y = M;
@@ -1210,7 +1277,7 @@ function buildPDF(rec = R) {
   const boxLines = (arr) => arr.filter(a => a && a[0]).flatMap(([txt, st]) => doc.splitTextToSize(pdfTxt(txt), bw - 20).map(l => [l, st]));
   font('normal', 9);
   const L1 = boxLines([[c.company, 'bold'], [c.contact], ...String(c.addr || '').split('\n').map(a => [a]), [[c.email, c.phone].filter(Boolean).join('  |  ')]]);
-  const ship = [MODES[q.mode].name, q.scope, q.incoterm && `${q.incoterm} ${q.inco_place || ''}`.trim()].filter(Boolean).join(' · ');
+  const ship = [modeName(q), q.scope, q.incoterm && `${q.incoterm} ${q.inco_place || ''}`.trim()].filter(Boolean).join(' · ');
   const L2 = boxLines([[ship, 'bold'], [`${q.commodity || ''}${q.hs ? ` (HS ${q.hs})` : ''}`], [q.dg ? `Dangerous goods: IMO class ${q.imo || '?'} ${q.un || ''}` : ''], [[eqSummary(rec), x.kg && `${x.kg.toLocaleString()} kg`, x.cbm && `${x.cbm} CBM`].filter(Boolean).join(' · ')], [q.dims]]);
   const bh = 30 + Math.max(L1.length, L2.length) * 12;
   [[M, 'PREPARED FOR', L1], [M + bw + 12, 'SHIPMENT', L2]].forEach(([bx, title, L]) => {
@@ -1220,9 +1287,10 @@ function buildPDF(rec = R) {
   });
   y += bh + 14;
   // --- routing grid
-  const kv = [['Place of receipt', q.receipt], [air ? 'Airport of departure' : 'Port of loading', q.pol], [air ? 'Airport of destination' : 'Port of discharge', q.pod], ['Final delivery', q.delivery],
-    [air ? 'Airline' : 'Carrier', q.carrier], ['Routing', q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing], ['Transit time', q.transit && `${q.transit} days (est.)`], ['Frequency', q.frequency],
-    ['Free time origin', q.free_o && `${q.free_o} days`], ['Free time destination', q.free_d && `${q.free_d} days`], ['Cargo ready', fmtD(q.ready)], ['Rate type', q.rate_type]].filter(a => a[1]);
+  const LL = LB(q), tr = isTruck(q);
+  const kv = [[LL.receipt, q.receipt], [LL.pol, q.pol], [LL.pod, q.pod], [LL.delivery, q.delivery],
+    [LL.carrier, q.carrier], tr ? ['Distance', q.miles && `${q.miles} miles`] : ['Routing', q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing], tr ? ['Extra stops', q.via] : ['Frequency', q.frequency], ['Transit time', q.transit && `${q.transit} days (est.)`],
+    [tr ? 'Free loading time' : 'Free time origin', q.free_o && `${q.free_o} ${LL.fu}`], [tr ? 'Free unloading time' : 'Free time destination', q.free_d && `${q.free_d} ${LL.fu}`], [tr ? 'Pick-up date' : 'Cargo ready', fmtD(q.ready)], ['Rate type', q.rate_type]].filter(a => a[1]);
   const cw = (W - 2 * M) / 4;
   for (let k = 0; k < kv.length; k += 4) {
     ensure(28);
@@ -1233,7 +1301,7 @@ function buildPDF(rec = R) {
   const body = [];
   for (const sc of ['O', 'F', 'D']) {
     const rows = q.charges.filter(r => r.sec === sc && num(r.sell)); if (!rows.length) continue;
-    body.push([{ content: pdfTxt(SEC[sc]), colSpan: 5, styles: { fillColor: SOFT, fontStyle: 'bold', textColor: NAVY } }]);
+    body.push([{ content: pdfTxt(secN(sc, q)), colSpan: 5, styles: { fillColor: SOFT, fontStyle: 'bold', textColor: NAVY } }]);
     rows.forEach(r => { const a = lineAmt(r, rec); body.push([pdfTxt(r.desc || CCM[r.code]?.name || r.code), r.basis, String(a.qty), (r.cur !== qc ? r.cur + ' ' : '') + nfmt(num(r.sell)), nfmt(a.sell)]); });
     body.push([{ content: 'Subtotal', colSpan: 4, styles: { halign: 'right', fontStyle: 'bold' } }, { content: nfmt(t[sc].sell), styles: { fontStyle: 'bold' } }]);
   }
@@ -1265,7 +1333,7 @@ function buildPDF(rec = R) {
     y += 8;
   }
   ensure(80); font('normal', 9, NAVY);
-  doc.splitTextToSize(pdfTxt(`To confirm, simply reply quoting ${qno(rec)} with your cargo ready date. Payment terms: ${c.terms || 'as agreed'}.`), W - 2 * M).forEach(l => { T(l, M, y); y += 12; });
+  doc.splitTextToSize(pdfTxt(`To confirm, simply reply quoting ${qno(rec)} with your ${isTruck(q) ? "pick-up date and address" : "cargo ready date"}. Payment terms: ${c.terms || 'as agreed'}.`), W - 2 * M).forEach(l => { T(l, M, y); y += 12; });
   y += 34; doc.setDrawColor(152, 162, 179); doc.setLineWidth(0.6);
   doc.line(M, y, M + bw - 10, y); doc.line(M + bw + 22, y, W - M, y);
   font('normal', 8, GREY); T(`For ${co.name}${q.sales ? ' — ' + q.sales : ''}`, M, y + 11); T('Accepted by client (name, signature, date)', M + bw + 22, y + 11);
@@ -1371,14 +1439,15 @@ function newLine(code, basisOverride) {
   return { sec: c.sec, code, desc: c.name, basis: basisOverride || c.basis, qty: '', cur: R.quote.currency || 'USD', buy: '', sell: '' };
 }
 function applyTemplate() {
-  const q = R.quote, doorO = /^Door/i.test(q.scope || ''), doorD = /to Door/i.test(q.scope || '');
+  const q = R.quote, tr = isTruck(q), imp = isImp(q), doorO = /^Door/i.test(q.scope || ''), doorD = /to Door/i.test(q.scope || '');
   const have = new Set(q.charges.map(r => r.code)); let added = 0;
-  TPL[q.mode].forEach(it => {
+  tplFor(q).forEach(it => {
     const [code, b] = Array.isArray(it) ? it : [it];
-    if ((code === 'PUP' || code === 'PERM') && !doorO) return; if (code === 'DEL' && !doorD) return;
-    if (code === 'CCI' && !doorD) return; if (have.has(code)) return;
+    if (!tr) { if ((code === 'PUP' || code === 'PERM') && !doorO) return; if (['DEL', 'CHAS'].includes(code) && !doorD) return; if (code === 'CCI' && !doorD && !imp) return; }
+    if (have.has(code)) return;
     q.charges.push(newLine(code, b)); added++;
   });
+  if (tr && q.dg && !have.has('HAZT')) { q.charges.push(newLine('HAZT')); added++; }
   if (q.ins && !have.has('INS')) { const l = newLine('INS'); l.desc = 'Cargo insurance (all-risk, % of CIF value)'; q.charges.push(l); added++; }
   q.charges.sort((a, b) => 'OFD'.indexOf(a.sec) - 'OFD'.indexOf(b.sec));
   renderCharges(); renderSummary(); renderStages(); save();
@@ -1386,7 +1455,7 @@ function applyTemplate() {
 }
 function rateMemory() {
   const q = R.quote, norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const others = Object.values(FILES).filter(f => f.ref !== R.ref && f.quote.mode === q.mode && f.quote.charges?.some(c => num(c.sell)));
+  const others = Object.values(FILES).filter(f => f.ref !== R.ref && f.quote.mode === q.mode && dirOf(f.quote) === dirOf(q) && f.quote.charges?.some(c => num(c.sell)));
   const score = f => (norm(f.quote.pol) === norm(q.pol) && q.pol ? 2 : 0) + (norm(f.quote.pod) === norm(q.pod) && q.pod ? 2 : 0) + (f.quote.status === 'Accepted' ? 1 : 0);
   const best = others.map(f => [score(f), f]).filter(([s]) => s >= 2).sort((a, b) => b[0] - a[0] || b[1].updated.localeCompare(a[1].updated))[0];
   if (!best) return null;
@@ -1423,14 +1492,21 @@ function parseInquiry(txt) {
     if (/pl|platform/.test(k)) type = "40' Platform (40PL)";
     eqs.push({ qty: +m[1], type }); }
   let mode = null;
-  if (/\b(air ?freight|by air|airport|awb|air shipment)\b/.test(lo)) mode = 'AIR';
+  const truckSig = /\b(ftl|ltl|truck ?load|dry van|53 ?(?:'|ft|foot)|flatbed|step ?deck|box truck|hot ?shot|drayage|dray|lowboy|rgn)\b/.test(lo), oceanSig = /\b(ocean|vessel|sailing|port of loading|pol|pod|cbm|teu)\b/.test(lo);
+  if (truckSig && !oceanSig && !/\b(air ?freight|by air|awb)\b/.test(lo)) { mode = 'TRUCK';
+    const te = [["53' Reefer", /reefer|temperature/], ["48' Flatbed", /flatbed/], ['Step deck', /step ?deck/], ['RGN / lowboy', /lowboy|rgn/], ["Box truck (26')", /box truck/], ["Hot shot (40' gooseneck)", /hot ?shot/], ["40' Container on chassis", /drayage|dray|container/], ["53' Dry van", /./]].find(([, re]) => re.test(lo));
+    const nt = lo.match(/(\d+)\s*(?:x\s*)?(?:trucks?|loads?|vans?|trailers?)\b/); F['quote.equipment'] = [{ qty: nt ? +nt[1] : 1, type: te[0] }];
+    F['quote.scope'] = /\bltl\b/.test(lo) ? 'LTL' : /dray/.test(lo) ? 'Drayage' : /flatbed|step ?deck|lowboy|rgn|heavy/.test(lo) ? 'Flatbed' : /hot ?shot|expedit/.test(lo) ? 'Expedited' : 'FTL';
+    const mi = t.match(/([\d][\d,]*)\s*(?:miles|mi)\b/i); if (mi) F['quote.miles'] = String(num(mi[1])); }
+  else if (/\b(air ?freight|by air|airport|awb|air shipment)\b/.test(lo)) mode = 'AIR';
   else if (/\b(ro-?ro|vehicles?|cars?|suv|vin|excavator|tractor)\b/.test(lo) && !eqs.length) mode = 'RORO';
   else if (/\b(break ?bulk|project cargo|heavy lift|vessel charter)\b/.test(lo)) mode = 'BB';
   else if (eqs.some(e => /OT|FR|PL/.test(e.type)) || /\b(oog|out of gauge|over ?height|over ?width|flat ?rack|open ?top)\b/.test(lo)) mode = 'OOG';
   else if (eqs.length) mode = 'FCL';
   else if (/\b(lcl|consol|less than container)\b/.test(lo) || /\bcbm\b/.test(lo)) mode = 'LCL';
   if (mode) F['quote.mode'] = mode;
-  if (eqs.length) F['quote.equipment'] = eqs;
+  if (mode !== 'TRUCK' && /\b(import|imports|importing|inbound|arriving|into the us|into usa|to the us)\b/.test(lo)) F['quote.dir'] = 'Import';
+  if (eqs.length && mode !== 'TRUCK') F['quote.equipment'] = eqs;
   const place = "([A-Za-z][A-Za-z .,'()/-]{1,40}?)";
   const ft = t.match(new RegExp(`\\bfrom\\s+${place}\\s+(?:to|-+>|→)\\s+${place}(?=\\s*(?:[\\n.;!?]|,\\s|\\bby\\b|\\bvia\\b|\\bon\\b|\\bfor\\b|\\bwith\\b|\\bready\\b|$))`, 'i'));
   if (ft) { F['quote.pol'] = ft[1].trim().replace(/,$/, ''); F['quote.pod'] = ft[2].trim().replace(/,$/, ''); }
@@ -1452,7 +1528,7 @@ function parseInquiry(txt) {
   else if (/\b(pick ?up|collect(?:ion)? from)\b/i.test(t)) F['quote.scope'] = 'Door to Port';
   return F;
 }
-const LBL = { 'client.email': 'Client email', 'client.contact': 'Contact', 'client.company': 'Company', 'quote.mode': 'Mode', 'quote.equipment': 'Equipment', 'quote.pol': 'Origin port', 'quote.pod': 'Destination port', 'quote.gross': 'Gross weight (kg)', 'quote.vol': 'Volume (CBM)', 'quote.pcs': 'Pieces', 'quote.incoterm': 'Incoterm', 'quote.commodity': 'Commodity', 'quote.hs': 'HS code', 'quote.dg': 'Dangerous goods', 'quote.un': 'UN number', 'quote.imo': 'IMO class', 'quote.ready': 'Cargo ready', 'quote.scope': 'Service scope' };
+const LBL = { 'quote.dir': 'Direction', 'quote.miles': 'Distance (miles)', 'client.email': 'Client email', 'client.contact': 'Contact', 'client.company': 'Company', 'quote.mode': 'Mode', 'quote.equipment': 'Equipment', 'quote.pol': 'Origin port', 'quote.pod': 'Destination port', 'quote.gross': 'Gross weight (kg)', 'quote.vol': 'Volume (CBM)', 'quote.pcs': 'Pieces', 'quote.incoterm': 'Incoterm', 'quote.commodity': 'Commodity', 'quote.hs': 'HS code', 'quote.dg': 'Dangerous goods', 'quote.un': 'UN number', 'quote.imo': 'IMO class', 'quote.ready': 'Cargo ready', 'quote.scope': 'Service scope' };
 function showExtract(F, src) {
   const keys = Object.keys(F);
   if (!keys.length) return $('#ai-ext').innerHTML = '<div class="empty">Nothing recognised. Try including ports, equipment (e.g. 2x40HC), weight and commodity.</div>';
@@ -1473,7 +1549,7 @@ function applyExtract() {
 function healthCheck() {
   const q = R.quote, c = R.client, t = totals(), x = metrics(), I = [], add = (lv, msg, fix) => I.push({ lv, msg, fix });
   const has = code => q.charges.some(r => r.code === code && (num(r.sell) || num(r.buy)));
-  [['client.company', 'Client company is missing'], ['client.email', 'Client email is missing'], ['quote.pol', 'Origin port / airport is missing'], ['quote.pod', 'Destination port / airport is missing'], ['quote.commodity', 'Commodity is missing'], ['quote.valid', 'Validity date is missing']].forEach(([p, m]) => { if (!String(getP(R, p) || '').trim()) add('e', m, p); });
+  [['client.company', 'Client company is missing'], ['client.email', 'Client email is missing'], ['quote.pol', isTruck(q) ? 'Pick-up location is missing' : 'Origin port / airport is missing'], ['quote.pod', isTruck(q) ? 'Delivery location is missing' : 'Destination port / airport is missing'], ['quote.commodity', 'Commodity is missing'], ['quote.valid', 'Validity date is missing']].forEach(([p, m]) => { if (!String(getP(R, p) || '').trim()) add('e', m, p); });
   if (!q.charges.length) add('e', 'No charges yet — load standard charges for this mode', '#c-charges');
   else if (!t.sell) add('e', 'All sell rates are zero', '#c-charges');
   const lossy = q.charges.filter(r => num(r.sell) && num(r.buy) > num(r.sell)).map(r => r.code); if (lossy.length) add('e', `Selling below cost on: ${lossy.join(', ')}`, '#c-charges');
@@ -1487,17 +1563,38 @@ function healthCheck() {
   if (q.mode === 'OOG' && !q.dims) add('w', 'OOG needs cargo dimensions — carriers will not confirm without them', 'quote.dims');
   if (q.dg && !(q.imo && q.un)) add('e', 'DG ticked but IMO class / UN number missing', 'quote.imo');
   if (!q.dg && /lithium|batter|paint|perfume|aerosol|chemical|resin|adhesive|fuel|solvent|gas cylinder/i.test(q.commodity || '')) add('w', `"${q.commodity}" may be dangerous goods — confirm with the shipper (MSDS)`, 'quote.dg');
-  const usExport = /\b(us|usa|united states|miami|everglades|houston|savannah|new york|newark|charleston|jacksonville|baltimore|norfolk|los angeles|long beach|oakland|seattle|tacoma|new orleans|mobile|tampa|jfk|mia|lax|ord|atl|iah|dfw)\b/i.test(q.pol || '');
+  const US = /\b(us|usa|united states|miami|everglades|houston|savannah|new york|newark|charleston|jacksonville|baltimore|norfolk|los angeles|long beach|oakland|seattle|tacoma|new orleans|mobile|tampa|jfk|mia|lax|ord|atl|iah|dfw)\b/i;
+  const tr = isTruck(q), imp = isImp(q), hasC = c => q.charges.some(r => r.code === c);
+  const usExport = !tr && !imp && US.test(q.pol || ''), usImport = imp && US.test(q.pod || '');
+  if (!tr && imp && US.test(q.pol || '') && !US.test(q.pod || '')) add('w', 'Marked as Import but the origin looks like a US port — should this be Export?', 'quote.pol');
+  if (!tr && !imp && US.test(q.pod || '') && q.pod && !US.test(q.pol || '')) add('w', 'Destination looks like a US port — should this quote be marked Import?', 'quote.pod');
+  if (imp && q.mode !== 'AIR' && !hasC('ISF')) add('w', 'Ocean import into the USA: ISF 10+2 must be filed 24 hours before loading at origin — no ISF line', '#c-charges');
+  if (imp && !hasC('CCI')) add('w', 'Import: customs clearance not quoted — confirm the consignee uses their own customs broker', '#c-charges');
+  if (imp && hasC('CCI') && !hasC('CBOND')) add('w', 'Import entry needs a customs bond — quote a single-entry bond or confirm the importer has a continuous bond', '#c-charges');
+  if (imp && /lithium|food|cosmetic|medical|drug|supplement|seed|plant|meat|fish|wood|pallet/i.test(q.commodity || '') && !hasC('PGA')) add('w', `"${q.commodity}" may need FDA / USDA (PGA) filing on import`, '#c-charges');
+  if (imp && q.incoterm && /^(CPT|CIP|CFR|CIF|DAP|DPU|DDP)$/.test(q.incoterm) && q.charges.some(r => r.sec === 'O' && num(r.sell))) add('w', `${q.incoterm}: origin charges are usually paid by the overseas seller — check before billing the importer`, '#c-charges');
+  if (imp && q.incoterm === 'DDP') add('w', 'DDP import: the seller pays US duties — make sure the importer of record is agreed', 'quote.incoterm');
+  if (tr) {
+    if (!x.trucks) add('e', 'No truck / trailer entered', '#c-cargo');
+    if (!x.miles) add('w', 'Distance (miles) not entered — per-mile rates and transit depend on it', 'quote.miles');
+    if (truckKind(q.scope) === 'LTL' && !x.kg) add('w', 'LTL is priced on weight and freight class — enter the gross weight', 'quote.gross');
+    if (truckKind(q.scope) === 'DRAY' && !(q.equipment || []).some(e => /Container/.test(e.type))) add('w', 'Drayage service but no container-on-chassis equipment selected', '#c-cargo');
+    if (x.kg > 20400 && !/Flatbed|Step|RGN|Hot/i.test((q.equipment || []).map(e => e.type).join())) add('w', `${Math.round(x.kg * 2.20462).toLocaleString()} lb is above the usual 45,000 lb legal payload for a dry van — check overweight permits`, 'quote.gross');
+    if (q.dg && !hasC('HAZT')) add('w', 'Hazmat load: no hazmat surcharge line, and the trucker needs a hazmat endorsement', '#c-charges');
+    if (!hasC('LH')) add('w', 'No line haul (LH) charge on a trucking quote', '#c-charges');
+  }
   if (usExport && !has('AES') && !q.charges.some(r => r.code === 'AES')) add('w', 'US export: AES/EEI filing is usually required (value over $2,500 per Schedule B, or licensable) — no AES line', '#c-charges');
   if (q.mode === 'RORO' && usExport && !q.charges.some(r => r.code === 'TITLE')) add('w', 'US RoRo export: CBP title validation (72 hrs before loading) — no TITLE line', '#c-charges');
-  if (/^Door/i.test(q.scope || '') && !q.charges.some(r => r.code === 'PUP')) add('w', 'Door pick-up in scope but no pick-up trucking line', '#c-charges');
-  if (/to Door/i.test(q.scope || '') && !q.charges.some(r => r.code === 'DEL')) add('w', 'Door delivery in scope but no delivery line', '#c-charges');
+  if (!tr && /^Door/i.test(q.scope || '') && !q.charges.some(r => r.code === 'PUP')) add('w', 'Door pick-up in scope but no pick-up trucking line', '#c-charges');
+  if (!tr && /to Door/i.test(q.scope || '') && !q.charges.some(r => r.code === 'DEL')) add('w', 'Door delivery in scope but no delivery line', '#c-charges');
   if (q.ins && !q.charges.some(r => r.code === 'INS')) add('w', 'Insurance ticked but no insurance line', '#c-charges');
-  if (q.mode !== 'AIR' && !q.transit) add('w', 'Transit time not stated — clients compare on it', 'quote.transit');
+  if (!['AIR', 'TRUCK'].includes(q.mode) && !q.transit) add('w', 'Transit time not stated — clients compare on it', 'quote.transit');
   if (['FCL', 'OOG', 'RORO'].includes(q.mode) && !q.free_d) add('w', 'Destination free time not stated — common source of disputes', 'quote.free_d');
-  if (q.incoterm && /^(EXW|FCA|FAS|FOB)$/.test(q.incoterm) && q.charges.some(r => r.sec === 'D' && num(r.sell)) && !/to Door/i.test(q.scope)) add('w', `${q.incoterm}: destination charges are usually for the buyer — check who you are quoting`, '#c-charges');
-  const fit = new Set(TPL[q.mode].map(x => Array.isArray(x) ? x[0] : x).concat(['OTH', 'INS', 'CCX', 'CCI', 'PUP', 'DEL', 'PERM', 'PSS', 'WRS', 'LSS']));
-  const odd = [...new Set(q.charges.filter(r => !fit.has(r.code)).map(r => r.code))]; if (odd.length) add('w', `${odd.join(', ')} not usual for ${MODES[q.mode].name} — mode changed after pricing?`, '#c-charges');
+  if (!imp && !tr && q.incoterm && /^(EXW|FCA|FAS|FOB)$/.test(q.incoterm) && q.charges.some(r => r.sec === 'D' && num(r.sell)) && !/to Door/i.test(q.scope)) add('w', `${q.incoterm}: destination charges are usually for the buyer — check who you are quoting`, '#c-charges');
+  const fit = new Set(tplFor(q).map(x => Array.isArray(x) ? x[0] : x).concat(tr ? [...TRUCK_OK] : ['OTH', 'INS', 'CCX', 'CCI', 'PUP', 'DEL', 'PERM', 'PSS', 'WRS', 'LSS'], imp ? ['PGA', 'CEXAM', 'DUTY', 'YARD', 'PIER', 'DETD', 'CHAS', 'PREP'] : []));
+  if (!tr && !imp) ['AES', 'DOC', 'CCX', 'TITLE'].forEach(c => fit.add(c));
+  const odd = [...new Set(q.charges.filter(r => !fit.has(r.code)).map(r => r.code))]; if (odd.length) add('w', `${odd.join(', ')} not usual for ${modeName(q)} — mode or direction changed after pricing?`, '#c-charges');
+  if (imp && q.charges.some(r => ['AES', 'CCX', 'TITLE', 'DOC'].includes(r.code))) add('w', 'Export-only charges (AES / export clearance / export docs) on an import quote', '#c-charges');
   const curs = [...new Set(q.charges.map(r => r.cur))].filter(cu => !num(S.fx[cu])); if (curs.length) add('e', `No exchange rate for ${curs.join(', ')}`, 'settings');
   if (!q.sales) add('w', 'Sales person not set (used for reports and signature)', 'quote.sales');
   if (!I.length) add('i', 'All checks passed — ready to send.');
@@ -1591,9 +1688,16 @@ function setMode(m, quiet) {
   const q = R.quote; if (q.mode === m) return;
   q.mode = m; const M = MODES[m];
   if (M.eq) q.equipment = [{ qty: 1, type: M.defEq }];
+  if (m === 'TRUCK') { q.incoterm = ''; q.inco_place = ''; if (!(q.terms || []).some(t => /accessorial/i.test(t.t))) (q.terms ||= []).push({ on: true, t: TRUCK_TERM }); }
   if (q.status === 'Draft') q.valid = addDays(q.date || today(), num(S.validity[m]) || 14);
   renderMode(); fillBound($('#c-head')); renderMetrics(); updCharges(); renderSummary(); renderStages(); save();
-  if (!quiet) toast(`${M.name} selected — validity set to ${fmtD(q.valid)}${q.charges.length ? '. Review charges for this mode.' : ''}`);
+  if (!quiet) toast(`${modeName(q)} selected — validity set to ${fmtD(q.valid)}${q.charges.length ? '. Review charges for this mode.' : ''}`);
+}
+const TRUCK_TERM = 'Trucking rates are based on the stated distance, weight and equipment, with standard free loading/unloading time. Accessorials (detention, layover, lumper, TONU, re-delivery) are billed as incurred.';
+function setDir(d) {
+  const q = R.quote; if (isTruck(q) || dirOf(q) === d) return;
+  q.dir = d; renderMode(); renderCharges(); renderSummary(); renderStages(); save();
+  toast(`${d} quote${q.charges.length ? ' — use "Load standard charges" to add the ' + d.toLowerCase() + ' lines (export-only lines are flagged by the quote check)' : ''}`);
 }
 async function newJob(fromRec) {
   if (R) save(true);
@@ -1613,13 +1717,14 @@ function clientMemory(name) {
 }
 function toBookingDraft() {
   const q = R.quote, x = metrics();
-  const modeMap = { FCL: 'FCL', LCL: 'FCL', OOG: 'OOG', BB: 'BB', RORO: 'RORO', AIR: 'AIR' };
-  const d = { mode: modeMap[q.mode], carriers: [], move_type: q.mode === 'AIR' ? 'Airport to Airport' : (q.scope || '').startsWith('Door') ? ((q.scope || '').includes('to Door') ? 'Door to Door (SD/SD)' : 'Door to Port (SD/CY)') : (q.scope || '').includes('to Door') ? 'Port to Door (CY/SD)' : 'Port to Port (CY/CY)',
+  const modeMap = { FCL: 'FCL', LCL: 'FCL', OOG: 'OOG', BB: 'BB', RORO: 'RORO', AIR: 'AIR', TRUCK: 'TRUCK' };
+  const d = { mode: modeMap[q.mode], dir: dirOf(q), carriers: [], move_type: q.mode === 'TRUCK' ? q.scope : q.mode === 'AIR' ? 'Airport to Airport' : (q.scope || '').startsWith('Door') ? ((q.scope || '').includes('to Door') ? 'Door to Door (SD/SD)' : 'Door to Port (SD/CY)') : (q.scope || '').includes('to Door') ? 'Port to Door (CY/SD)' : 'Port to Port (CY/CY)',
     receipt: q.receipt || q.pol, delivery: q.delivery || q.pod, pol: q.pol, pod: q.pod, dep_date: q.ready || '', fwd_ref: R.ref, shipper: [R.client.company, R.client.addr].filter(Boolean).join('\n'), forwarder: 'MIAMI GLOBAL LINES',
     contract: q.rate_type === 'Contract' ? '' : '', contact_name: q.sales || '', contact_email: S.company.email || '', notify_me: true,
     containers: q.mode === 'FCL' ? q.equipment.map(e => ({ qty: e.qty, type: e.type })) : [{}], oog: q.mode === 'OOG' ? q.equipment.map(e => ({ qty: e.qty, type: e.type, notes: q.dims })) : [{}],
     roro: q.mode === 'RORO' ? q.equipment.map(e => ({ qty: e.qty, type: e.type })) : [{}], bb: q.mode === 'BB' ? [{ desc: q.commodity, pcs: q.pcs, notes: q.dims }] : [{}],
-    air: q.mode === 'AIR' ? [{ pcs: q.pcs }] : [{}], comments: `Ref quotation ${qno()}.${q.mode === 'LCL' ? ' LCL shipment: ' + x.wm + ' W/M.' : ''}`,
+    air: q.mode === 'AIR' ? [{ pcs: q.pcs }] : [{}], truck: q.mode === 'TRUCK' ? q.equipment.map(e => ({ qty: e.qty, type: e.type, miles: q.miles || '', stops: q.via || '' })) : [{}],
+    pickup_addr: q.mode === 'TRUCK' ? q.receipt || '' : '', delivery_addr: q.mode === 'TRUCK' ? q.delivery || '' : '', comments: `Ref quotation ${qno()}.${q.mode === 'LCL' ? ' LCL shipment: ' + x.wm + ' W/M.' : ''}`,
     cargo: [{ hs: q.hs || '', desc: q.commodity || '', gross: q.gross || '', wunit: 'KG', vol: q.vol || '', vunit: 'CBM', pkgs: q.pcs || '', haz: !!q.dg, un: q.un || '', imo: q.imo || '' }] };
   LS.set('mgl_draft', d);
   R.quote.handoff_at = new Date().toISOString(); R.job = { ...(R.job || {}), stage: 'BOOKING' };
@@ -1628,11 +1733,12 @@ function toBookingDraft() {
 }
 
 /* ======================= events ======================= */
+document.addEventListener('click', e => { const b = e.target.closest('[data-dir]'); if (b && R && !b.disabled) setDir(b.dataset.dir); });
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.dataset.b) { setP(R, el.dataset.b, el.type === 'checkbox' ? el.checked : el.value); el.closest('.invalid')?.classList.remove('invalid');
     const p = el.dataset.b;
-    if (/^quote\.(gross|vol|pcs)$/.test(p)) { renderMetrics(); updCharges(); }
+    if (/^quote\.(gross|vol|pcs|miles)$/.test(p)) { renderMetrics(); updCharges(); }
     if (p === 'quote.currency') renderCharges();
     renderSummary(); renderStages(); save(); }
   if (el.dataset.e) { const i = +el.closest('[data-ei]').dataset.ei; R.quote.equipment[i][el.dataset.e] = el.dataset.e === 'qty' ? el.value : el.value; renderMetrics(); updCharges(); renderSummary(); save(); }
@@ -1679,7 +1785,7 @@ document.addEventListener('click', async e => {
     case 'revise': { const snap = clone(R.quote); delete snap.revs; R.quote.revs = [...(R.quote.revs || []), { ...snap, archived: new Date().toISOString() }]; R.quote.rev = (R.quote.rev || 1) + 1; R.quote.status = 'Draft'; R.quote.date = today(); R.quote.valid = addDays(today(), num(S.validity[R.quote.mode]) || 14); R.quote.qb_est_id = ''; R.quote.sent_at = ''; R.quote.sent_log = []; save(true); renderAll(); toast(`Revision ${qno()} created — ${R.ref}-Q${R.quote.rev - 1} kept in history`, 'ok'); break; }
     case 'add-eq': R.quote.equipment.push({ qty: 1, type: MODES[R.quote.mode].eq[0] }); renderEq(); renderMetrics(); updCharges(); renderSummary(); save(); break;
     case 'rm-eq': R.quote.equipment.splice(+b.closest('[data-ei]').dataset.ei, 1); renderEq(); renderMetrics(); updCharges(); renderSummary(); save(); break;
-    case 'template': { const n = applyTemplate(); toast(n ? `Added ${n} standard ${MODES[R.quote.mode].name} charge line(s) for ${R.quote.scope}` : 'All standard lines are already on this quote'); break; }
+    case 'template': { const n = applyTemplate(); toast(n ? `Added ${n} standard ${modeName(R.quote)} charge line(s) for ${R.quote.scope}` : 'All standard lines are already on this quote'); break; }
     case 'add-chg': R.quote.charges.push({ ...newLine('OTH'), sec: b.dataset.sec, desc: '', basis: 'Lump sum' }); R.quote.charges.sort((x, y) => 'OFD'.indexOf(x.sec) - 'OFD'.indexOf(y.sec)); renderCharges(); save(); break;
     case 'rm-chg': R.quote.charges.splice(+b.closest('tr').dataset.i, 1); renderCharges(); renderSummary(); renderStages(); save(); break;
     case 'add-term': R.quote.terms.push({ on: true, t: '' }); renderTerms(); $('#terms .trow:last-child input[type=text]').focus(); save(); break;
@@ -1708,12 +1814,12 @@ document.addEventListener('click', async e => {
     /* --- AI --- */
     case 'ai-inquiry': modal('✦ Read client inquiry', `<p class="hint" style="margin-top:0">Paste the client's email or message. The assistant pulls out mode, ports, equipment, weight, volume, commodity, Incoterm, DG and contact details — you choose what to apply.</p><textarea class="tin" id="ai-txt" rows="9" placeholder="e.g. Hi, please quote 2x40HC from Miami to Jebel Ali, FOB, approx 18,500 kgs of auto parts, ready Dec 10. Regards, Ahmed Khan / Gulf Auto Trading LLC — ahmed@gulfauto.ae"></textarea><div id="ai-ext" style="margin-top:12px"></div>`, `<button class="btn btn-d" data-act="ai-extract">✦ Extract details</button><button class="btn btn-p" data-act="ai-apply" disabled>Apply selected</button>`); setTimeout(() => $('#ai-txt').focus(), 50); break;
     case 'ai-extract': { const txt = $('#ai-txt').value.trim(); if (!txt) { toast('Paste the inquiry first', 'err'); break; } let F = parseInquiry(txt), src = 'built-in reader';
-      if (aiOn()) { try { b.disabled = true; b.textContent = 'Reading…'; const r = await aiCall('extract_inquiry', { text: txt, fields: Object.keys(LBL), modes: Object.keys(MODES), equipmentTypes: MODES.FCL.eq.concat(MODES.OOG.eq) }); if (r.fields) { F = { ...F, ...r.fields }; src = 'AI + built-in reader'; } } catch (err) { src = 'built-in reader (AI unavailable)'; } b.disabled = false; b.textContent = '✦ Extract details'; }
+      if (aiOn()) { try { b.disabled = true; b.textContent = 'Reading…'; const r = await aiCall('extract_inquiry', { text: txt, fields: Object.keys(LBL), modes: Object.keys(MODES), equipmentTypes: MODES.FCL.eq.concat(MODES.OOG.eq, MODES.TRUCK.eq) }); if (r.fields) { F = { ...F, ...r.fields }; src = 'AI + built-in reader'; } } catch (err) { src = 'built-in reader (AI unavailable)'; } b.disabled = false; b.textContent = '✦ Extract details'; }
       showExtract(F, src); break; }
     case 'ai-apply': applyExtract(); break;
     case 'ai-charges': { show('quote'); const res = rateMemory();
       if (res) { aiOut(`<div class="iss i"><b>✓</b><div>Filled ${res.filled} rate(s) from <a data-open="${esc(res.src.ref)}">${esc(res.src.ref)}</a> (${esc(lane(res.src))}, ${fmtD(res.src.quote.date)}${res.src.quote.status === 'Accepted' ? ', <strong>won</strong>' : ''}). ${res.exact ? '' : 'Partial lane match — '}Re-check today's carrier rates before sending.</div></div>`); toast(`Rates pre-filled from ${res.src.ref}`, 'ok'); }
-      else { const n = applyTemplate(); aiOut(`<div class="iss w"><b>i</b><div>No previous ${MODES[R.quote.mode].name} quote on this lane yet, so I loaded the standard charge structure${n ? ` (${n} lines)` : ''}. Enter buy rates and the sell rates — next time this lane will pre-fill automatically.</div></div>`); }
+      else { const n = applyTemplate(); aiOut(`<div class="iss w"><b>i</b><div>No previous ${modeName(R.quote)} quote on this lane yet, so I loaded the standard charge structure${n ? ` (${n} lines)` : ''}. Enter buy rates and the sell rates — next time this lane will pre-fill automatically.</div></div>`); }
       document.getElementById('c-charges').scrollIntoView({ behavior: 'smooth' }); break; }
     case 'ai-check': renderIssues(healthCheck()); break;
     case 'ai-email': { let txt = plainQuote(false), src = 'Built-in draft';

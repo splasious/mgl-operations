@@ -9,7 +9,7 @@ async function api(method, path, body) { const r = await fetch('/api' + path, { 
 function modal(title, body, foot) { $('#m-t').innerHTML = title; $('#m-b').innerHTML = body; $('#m-f').innerHTML = foot || '<button class="btn" data-act="close">Close</button>'; $('#modal').classList.add('open'); }
 const closeModal = () => $('#modal').classList.remove('open');
 const MODULES = [
-  ['quotation.html', 'Freight Quotation', 'Rates, quotes and revisions — every mode', 'q'], ['booking.html', 'Booking', 'Carrier booking requests and confirmations', 'b'],
+  ['quotation.html', 'Freight Quotation', 'Export, import and US trucking quotes — every mode', 'q'], ['booking.html', 'Booking', 'Carrier bookings and trucking load tenders', 'b'],
   ['doc-receipt.html', 'Dock Receipt', 'Vehicle, RoRo and container receipts', 'd'], ['documentation.html', 'Documentation', 'Master B/L SI and MGL House B/L', 'l'],
   ['invoice.html', 'Invoicing', 'Invoices, QuickBooks and collections', 'i'], ['crm.html', 'CRM', 'Customers and vendors — shared by everyone', 'c'],
   ['dashboard.html', 'Dashboard & Reports', 'KPIs and management reports for your scope', 'm']];

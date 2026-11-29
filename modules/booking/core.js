@@ -30,15 +30,21 @@
     C('avianca', 'Avianca Cargo', 'Avianca Cargo', ['AIR']), C('emirates', 'Emirates SkyCargo', 'Emirates', ['AIR']),
     C('qatar', 'Qatar Cargo', 'Qatar Airways Cargo', ['AIR']), C('lufthansa', 'Lufthansa Cargo', 'Lufthansa Cargo', ['AIR']),
     C('turkish', 'Turkish Cargo', 'Turkish Airlines Cargo', ['AIR']), C('cathay', 'Cathay Cargo', 'Cathay Pacific Cargo', ['AIR']),
-    C('atlas', 'Atlas Air', 'Atlas Air (charter/ACMI)', ['AIR']), C('cargolux', 'Cargolux', 'Cargolux Airlines', ['AIR'])
+    C('atlas', 'Atlas Air', 'Atlas Air (charter/ACMI)', ['AIR']), C('cargolux', 'Cargolux', 'Cargolux Airlines', ['AIR']),
+    C('jbhunt', 'J.B. Hunt', 'FTL, intermodal & drayage', ['TRUCK']), C('schneider', 'Schneider', 'Schneider National — FTL', ['TRUCK']),
+    C('landstar', 'Landstar', 'Flatbed, heavy haul & FTL', ['TRUCK']), C('xpo', 'XPO', 'XPO — LTL', ['TRUCK']),
+    C('odfl', 'Old Dominion', 'Old Dominion — LTL', ['TRUCK']), C('estes', 'Estes', 'Estes Express — LTL', ['TRUCK'])
   ];
   const MODES = {
     FCL: { label: 'FCL Container', rows: 'ctr', who: 'Shipping lines' },
     OOG: { label: 'OOG (Out of Gauge)', rows: 'oog', who: 'Shipping lines' },
     BB: { label: 'Breakbulk', rows: 'bb', who: 'Breakbulk / project carriers' },
     RORO: { label: 'RoRo', rows: 'roro', who: 'RoRo carriers' },
-    AIR: { label: 'Air Freight', rows: 'air', who: 'Airlines' }
+    AIR: { label: 'Air Freight', rows: 'air', who: 'Airlines' },
+    TRUCK: { label: 'Trucking (USA)', rows: 'truck', who: 'Trucking companies' }
   };
+  const MOVE_TRUCK = ['FTL — Full truckload', 'LTL — Less than truckload', 'Drayage — port / rail container', 'Flatbed / heavy haul', 'Expedited / hot shot'];
+  const TRUCK_EQ = ["53' Dry van", "53' Reefer", "48' Flatbed", 'Step deck', 'RGN / lowboy', "Box truck (26')", 'Sprinter / cargo van', "20' Container on chassis", "40' Container on chassis", "45' Container on chassis", "Hot shot (40' gooseneck)"];
   const MOVE_SEA = ['Port to Port (CY/CY)', 'Door to Port (SD/CY)', 'Port to Door (CY/SD)', 'Door to Door (SD/SD)', 'Ramp to Ramp'];
   const MOVE_AIR = ['Airport to Airport', 'Door to Airport', 'Airport to Door', 'Door to Door'];
   const OOG_TYPES = ["20' Open Top (20OT)", "40' Open Top (40OT)", "40' HC Open Top (40OH)", "20' Flat Rack (20FR)", "40' Flat Rack (40FR)", "40' Collapsible Flat Rack (40FC)", "40' Platform (40PL)"];
@@ -131,7 +137,15 @@
 <div class="g g4">${inp('Pieces', 'pcs', v, { num: 1, req: 1, def: 1 })}${sel('Packaging', 'pack', v, AIR_PACK)}${inp('Weight per piece (kg)', 'wt', v, { num: 1, req: 1 })}${cb('Stackable', 'stack', v)}</div>
 <div class="g g4">${inp('Length (cm)', 'l', v, { num: 1, req: 1 })}${inp('Width (cm)', 'w', v, { num: 1, req: 1 })}${inp('Height (cm)', 'h', v, { num: 1, req: 1 })}<div class="f"><span>Volumetric wt.</span><div class="calc vw-out">—</div></div></div></div>`;
   }
+  function truckRow(v = {}) {
+    return `<div class="rowcard truck-row">${RH}
+<div class="g g4">${inp('Quantity', 'qty', v, { num: 1, req: 1, def: 1 })}${sel('Truck / trailer type', 'type', v, TRUCK_EQ, { req: 1, cls: 'span3' })}</div>
+<div class="g g4">${inp('Container no(s). (drayage)', 'cont', v, { cls: 'span2', ph: 'e.g. MSCU1234567 — comma separated' })}${inp('Distance (miles)', 'miles', v, { num: 1, ph: 'e.g. 662' })}${inp('Extra stops', 'stops', v, { ph: 'e.g. Orlando, FL' })}</div>
+<div class="g g4">${cb('Liftgate needed', 'liftgate', v)}${cb('Tarps / straps (flatbed)', 'tarps', v)}${cb('Team drivers', 'team', v)}${cb('Temperature controlled', 'reefer', v)}</div>
+<div class="g">${inp('Loading / delivery instructions', 'notes', v, { ph: 'Dock hours, appointment no., forklift on site, driver assist…' })}</div></div>`;
+  }
   const ROWS = {
+    truck: { sel: '#truck-rows', tpl: truckRow, label: 'Truck' },
     ctr: { sel: '#ctr-rows', tpl: ctrRow, label: 'Container' }, oog: { sel: '#oog-rows', tpl: oogRow, label: 'OOG unit' },
     bb: { sel: '#bb-rows', tpl: bbRow, label: 'Breakbulk item' }, roro: { sel: '#roro-rows', tpl: roroRow, label: 'RoRo unit' },
     air: { sel: '#air-rows', tpl: airRow, label: 'Air piece' }, cargo: { sel: '#cargo-rows', tpl: cargoRow, label: 'Commodity' }
@@ -149,18 +163,19 @@
     }
   }
   function syncMode() {
-    const m = getMode(), air = m === 'AIR';
+    const m = getMode(), air = m === 'AIR', trk = m === 'TRUCK';
     $$('[data-mode-show]', form).forEach(b => b.hidden = !b.dataset.modeShow.split(' ').includes(m));
+    $$('.cargo-row [data-k=hs]', form).forEach(i => { if (trk) i.removeAttribute('data-req'); else i.setAttribute('data-req', ''); const s = i.closest('.f')?.querySelector('span'); if (s) s.innerHTML = trk ? 'HS code (optional)' : 'HS code<b>*</b>'; });
     $$('.carrier[data-modes]').forEach(l => { const on = l.dataset.modes.split(' ').includes(m); l.hidden = !on; if (!on) l.querySelector('input').checked = false; });
     $$('.carrier-who').forEach(e => e.textContent = MODES[m].who);
     $$('[data-mode-label]').forEach(e => e.textContent = MODES[m].label);
-    $$('span[data-air]', form).forEach(sp => { if (sp.dataset.sea === undefined) sp.dataset.sea = sp.innerHTML; sp.innerHTML = air ? esc(sp.dataset.air) + (sp.querySelector('b') ? '<b>*</b>' : '') : sp.dataset.sea; });
-    $$('[data-ph-air]', form).forEach(i => { if (i.dataset.phSea === undefined) i.dataset.phSea = i.placeholder; i.placeholder = air ? i.dataset.phAir : i.dataset.phSea; });
-    const mv = form.elements.move_type;
-    if (mv && mv.dataset.mode !== (air ? 'air' : 'sea')) {
-      const list = air ? MOVE_AIR : MOVE_SEA, idx = Math.max(0, (air ? MOVE_SEA : MOVE_AIR).indexOf(mv.value));
-      mv.innerHTML = `<option value="">Select move type…</option>` + list.map(o => `<option>${o}</option>`).join('');
-      mv.value = list[Math.min(idx, list.length - 1)]; mv.dataset.mode = air ? 'air' : 'sea';
+    $$('span[data-air], span[data-truck]', form).forEach(sp => { if (sp.dataset.sea === undefined) sp.dataset.sea = sp.innerHTML; const star = /<b>\*<\/b>/.test(sp.dataset.sea) ? '<b>*</b>' : ''; const alt = trk ? sp.dataset.truck : air ? sp.dataset.air : null; sp.innerHTML = alt ? esc(alt) + star : sp.dataset.sea; });
+    $$('[data-ph-air], [data-ph-truck]', form).forEach(i => { if (i.dataset.phSea === undefined) i.dataset.phSea = i.placeholder; i.placeholder = (trk ? i.dataset.phTruck : air ? i.dataset.phAir : null) || i.dataset.phSea; });
+    const mv = form.elements.move_type, kind = trk ? 'truck' : air ? 'air' : 'sea';
+    if (mv && mv.dataset.mode !== kind) {
+      const list = trk ? MOVE_TRUCK : air ? MOVE_AIR : MOVE_SEA, prev = mv.dataset.mode === 'truck' ? MOVE_TRUCK : mv.dataset.mode === 'air' ? MOVE_AIR : MOVE_SEA, idx = Math.max(0, prev.indexOf(mv.value)), keep = list.includes(mv.value) ? mv.value : null;
+      mv.innerHTML = `<option value="">${trk ? 'Select service…' : 'Select move type…'}</option>` + list.map(o => `<option>${o}</option>`).join('');
+      mv.value = keep || list[Math.min(idx, list.length - 1)]; mv.dataset.mode = kind;
     }
     $$('.vw-out', form).forEach(o => { const r = o.closest('.air-row'), v = rowVals(r); const vw = num(v.l) * num(v.w) * num(v.h) / 6000 * (num(v.pcs) || 1); o.textContent = vw ? Math.round(vw * 10) / 10 + ' kg' : '—'; });
     const mt = $('.mode-totals', form); if (mt) { const t = totals(collect()); mt.innerHTML = modeTotalsHTML(m, t); }
@@ -168,6 +183,7 @@
   function modeTotalsHTML(m, t) {
     if (m === 'AIR') return `<div><small>Pieces</small><strong>${t.pcs}</strong></div><div><small>Actual weight</small><strong>${t.airKg.toLocaleString()} kg</strong></div><div><small>Volumetric (÷6000)</small><strong>${t.volKg.toLocaleString()} kg</strong></div><div class="hl"><small>Chargeable weight</small><strong>${t.chg.toLocaleString()} kg</strong></div>`;
     if (m === 'FCL') return `<div><small>Containers</small><strong>${t.units}</strong></div><div class="hl"><small>TEU</small><strong>${t.teu}</strong></div>`;
+    if (m === 'TRUCK') return `<div><small>Trucks</small><strong>${t.units}</strong></div><div class="hl"><small>Distance</small><strong>${t.miles ? t.miles.toLocaleString() + ' mi' : '—'}</strong></div><div><small>Cargo weight</small><strong>${Math.round(t.kg * 2.20462).toLocaleString()} lb</strong></div>`;
     const lbl = { OOG: 'OOG units', BB: 'Pieces', RORO: 'Units' }[m];
     return `<div><small>${lbl}</small><strong>${t.units}</strong></div><div><small>Total weight</small><strong>${t.eqKg.toLocaleString()} kg</strong></div><div class="hl"><small>Total volume</small><strong>${t.eqCbm} CBM</strong></div>${m === 'BB' ? `<div><small>Freight tons (W/M)</small><strong>${t.ft}</strong></div>` : ''}`;
   }
@@ -194,7 +210,7 @@
     }
     d.mode = d.mode || 'FCL';
     d.containers = $$('.ctr-row', form).map(rowVals);
-    ['oog', 'bb', 'roro', 'air'].forEach(k => d[k] = $$('.' + k + '-row', form).map(rowVals));
+    ['oog', 'bb', 'roro', 'air', 'truck'].forEach(k => d[k] = $$('.' + k + '-row', form).map(rowVals));
     d.cargo = $$('.cargo-row', form).map(rowVals);
     return d;
   }
@@ -275,6 +291,7 @@
     if (m === 'BB') return t.units ? `${t.units} pcs breakbulk · ${t.eqCbm} CBM` : '';
     if (m === 'RORO') return t.units ? `${t.units} RoRo unit${t.units > 1 ? 's' : ''}` : '';
     if (m === 'AIR') return t.units ? `${t.units} pcs · ${t.chg} kg chargeable` : '';
+    if (m === 'TRUCK') return [(d.truck || []).filter(c => c.type).map(c => `${c.qty || 1} x ${c.type}`).join(' + '), t.miles && `${t.miles} mi`].filter(Boolean).join(' · ');
     return '';
   }
   function totals(d) {
@@ -282,13 +299,14 @@
     (d.cargo || []).forEach(c => { const g = parseFloat(c.gross) || 0, v = parseFloat(c.vol) || 0; kg += c.wunit === 'LB' ? g * 0.45359237 : g; cbm += c.vunit === 'CFT' ? v * 0.0283168 : v; });
     const m = d.mode || 'FCL', r2 = x => Math.round(x * 100) / 100;
     const teu = (d.containers || []).reduce((s, c) => s + (parseInt(c.qty) || 0) * (/^20/.test(c.type) ? 1 : /^4/.test(c.type) ? 2 : 0), 0);
-    const rows = { FCL: d.containers, OOG: d.oog, BB: d.bb, RORO: d.roro, AIR: d.air }[m] || [];
+    const rows = { FCL: d.containers, OOG: d.oog, BB: d.bb, RORO: d.roro, AIR: d.air, TRUCK: d.truck }[m] || [];
+    const miles = m === 'TRUCK' ? Math.max(0, ...(d.truck || []).map(r => num(r.miles))) : 0;
     const q = r => num(r.qty || r.pcs) || 0;
     const units = rows.reduce((s, r) => s + q(r), 0);
     const eqKg = Math.round(rows.reduce((s, r) => s + q(r) * num(r.wt), 0));
     const eqCbm = r2(rows.reduce((s, r) => s + q(r) * num(r.l) * num(r.w) * num(r.h) / 1e6, 0));
     const airKg = m === 'AIR' ? eqKg : 0, volKg = m === 'AIR' ? Math.round(eqCbm * 1e6 / 6000 * 10) / 10 : 0;
-    return { kg: Math.round(kg), cbm: r2(cbm), teu, units, pcs: units, eqKg, eqCbm, airKg, volKg, chg: Math.ceil(Math.max(airKg || kg, volKg) * 2) / 2, ft: r2(Math.max(eqKg / 1000, eqCbm)) };
+    return { miles, kg: Math.round(kg), cbm: r2(cbm), teu, units, pcs: units, eqKg, eqCbm, airKg, volKg, chg: Math.ceil(Math.max(airKg || kg, volKg) * 2) / 2, ft: r2(Math.max(eqKg / 1000, eqCbm)) };
   }
   function summary(d) {
     const t = totals(d);
@@ -302,24 +320,38 @@
   }
   function subject(d, carrierName) {
     const s = summary(d);
-    return `${s.mode === 'AIR' ? 'Air Freight' : s.modeLabel} Booking Request${carrierName ? ' to ' + carrierName : ''} | ${s.from || '—'} → ${s.to || '—'} | ${s.ctrs || 'Containers TBA'}${s.ref ? ' | Ref ' + s.ref : ''}`;
+    if (s.mode === 'TRUCK') return `Load Tender${carrierName ? ' to ' + carrierName : ''} | ${s.from || '—'} → ${s.to || '—'} | ${s.ctrs || 'Truck TBA'}${s.etd ? ' | Pick-up ' + s.etd : ''}${s.ref ? ' | Ref ' + s.ref : ''}`;
+    return `${s.mode === 'AIR' ? 'Air Freight' : s.modeLabel} ${d.dir === 'Import' ? 'Import ' : ''}Booking Request${carrierName ? ' to ' + carrierName : ''} | ${s.from || '—'} → ${s.to || '—'} | ${s.ctrs || 'Containers TBA'}${s.ref ? ' | Ref ' + s.ref : ''}`;
   }
   function buildText(d, carrierName) {
     const L = [], line = (k, v) => { if (v !== undefined && v !== null && String(v).trim() !== '' && v !== false) L.push(`${k}: ${v === true ? 'Yes' : v}`); };
     const head = t => { L.push(''); L.push(`== ${t} ==`); };
-    L.push(`Dear ${carrierName ? carrierName + ' ' : ''}${d.mode === 'AIR' ? 'Cargo Sales / Reservations' : 'Booking'} Team,`, '', `Please confirm the following booking request on behalf of ${BRAND}.`);
-    head('GENERAL'); line('Shipment mode', MODES[d.mode || 'FCL'].label);
+    const TK = d.mode === 'TRUCK';
+    L.push(`Dear ${carrierName ? carrierName + ' ' : ''}${TK ? 'Dispatch' : d.mode === 'AIR' ? 'Cargo Sales / Reservations' : 'Booking'} Team,`, '', TK ? `Please confirm the following load tender on behalf of ${BRAND} (US domestic trucking).` : `Please confirm the following booking request on behalf of ${BRAND}.`);
+    head('GENERAL'); line('Shipment mode', MODES[d.mode || 'FCL'].label + (!TK && d.dir ? ' · ' + d.dir : ''));
     const iata = (d.iata_code || CO.iata || '').trim();
-    if (d.share_iata !== false && iata) line(d.mode === 'AIR' ? 'IATA agent code (booking agent)' : 'MGL IATA no.', iata + (CO.cass && d.mode === 'AIR' ? ` / CASS ${CO.cass}` : ''));
+    if (!TK && d.share_iata !== false && iata) line(d.mode === 'AIR' ? 'IATA agent code (booking agent)' : 'MGL IATA no.', iata + (CO.cass && d.mode === 'AIR' ? ` / CASS ${CO.cass}` : ''));
     if (CO.fmc) line('FMC OTI licence', CO.fmc); if (CO.scac) line('Forwarder SCAC', CO.scac);
     line('Contract number', d.contract); line('Booking office', d.booking_office); line('Carrier booking no. (amendment)', d.carrier_bkg);
-    if (d.nofile) line('Carrier does NOT file — Filer ID/SCAC', d.filer_id || 'Yes');
-    line('Requested no. of B/Ls', d.bl_count); line('Distinct release no. per container', d.distinct_release);
+    if (!TK && d.nofile) line('Carrier does NOT file — Filer ID/SCAC', d.filer_id || 'Yes');
+    if (!TK) { line('Requested no. of B/Ls', d.bl_count); line('Distinct release no. per container', d.distinct_release); }
     head('PARTIES');
     line('Shipper', d.shipper); line('Forwarder', d.forwarder); line('Consignee', d.consignee); line('Notify party', d.notify);
     head('REFERENCES');
     line("Shipper's ref(s)", d.shipper_ref); line("Forwarder's ref(s)", d.fwd_ref); line('PO number(s)', d.po);
     head('ROUTING');
+    if (TK) {
+      line('Service', d.move_type);
+      line('Pick-up location', d.pol); line('Pick-up address', d.receipt); line('Pick-up date', fmtDate(d.dep_date)); line('Pick-up appointment', fmtDate(d.etd));
+      line('Delivery location', d.pod); line('Delivery address', d.delivery); line('Deliver by', fmtDate(d.del_date)); line('Delivery appointment', fmtDate(d.eta));
+      line('Truck / trailer no.', d.vessel); line('Driver name & phone', d.voyage);
+      head('TRUCKS / EQUIPMENT');
+      (d.truck || []).forEach((c, i) => {
+        L.push(`${i + 1}. ${c.qty || 1} x ${c.type || 'TBA'}${c.miles ? ` | ${c.miles} miles` : ''}${c.stops ? ` | Extra stop(s): ${c.stops}` : ''}`);
+        const x = [c.cont && 'Container(s): ' + c.cont, c.liftgate && 'Liftgate', c.tarps && 'Tarps / straps', c.team && 'Team drivers', c.reefer && 'Temperature controlled'].filter(Boolean).join(' | '); if (x) L.push('   ' + x);
+        if (c.notes) L.push('   Instructions: ' + c.notes);
+      });
+    } else {
     line('Move type', d.move_type);
     if (d.pre_on) line('Pre-carriage', [d.pre_mode, d.pre_from, fmtDate(d.pre_date)].filter(Boolean).join(' | '));
     line('Place of receipt', d.receipt); line('Earliest departure', fmtDate(d.dep_date));
@@ -328,9 +360,10 @@
     line(A ? 'Airline / Flight no.' : 'Vessel / Voyage', [d.vessel, d.voyage].filter(Boolean).join(' / '));
     line('Place of delivery', d.delivery); line('Latest delivery', fmtDate(d.del_date));
     if (d.on_on) line('On-carriage', [d.on_mode, d.on_to, fmtDate(d.on_date)].filter(Boolean).join(' | '));
+    }
     const m = d.mode || 'FCL', T = totals(d), dims = c => (c.l || c.w || c.h) ? `${c.l || '?'} x ${c.w || '?'} x ${c.h || '?'} cm` : '';
     const J = a => a.filter(Boolean).join(' | ');
-    head({ FCL: 'EQUIPMENT', OOG: 'OUT-OF-GAUGE EQUIPMENT', BB: 'BREAKBULK ITEMS', RORO: 'RORO UNITS', AIR: 'AIR FREIGHT PIECES' }[m]);
+    if (!TK) head({ FCL: 'EQUIPMENT', OOG: 'OUT-OF-GAUGE EQUIPMENT', BB: 'BREAKBULK ITEMS', RORO: 'RORO UNITS', AIR: 'AIR FREIGHT PIECES' }[m]);
     if (m === 'FCL') (d.containers || []).forEach((c, i) => {
       L.push(`${i + 1}. ${c.qty || 1} x ${c.type || 'TBA'}${c.soc ? ' (SOC)' : ''}${c.temp ? ` | Temp ${c.temp}°C` : ''}${c.vent ? ` | Vent ${c.vent}` : ''}${c.humidity ? ` | Humidity ${c.humidity}` : ''}${c.comments ? ` | ${c.comments}` : ''}`);
     });
@@ -357,18 +390,18 @@
     }
     head('CARGO');
     (d.cargo || []).forEach((c, i) => {
-      L.push(`${i + 1}. HS ${c.hs || '—'} — ${c.desc || '—'}`);
+      L.push(TK ? `${i + 1}. ${c.desc || '—'}${c.hs ? ' (HS ' + c.hs + ')' : ''}` : `${i + 1}. HS ${c.hs || '—'} — ${c.desc || '—'}`);
       const p = [c.pkgs && `${c.pkgs} ${c.pkgtype || 'pkgs'}`, c.gross && `Gross ${c.gross} ${c.wunit}`, c.net && `Net ${c.net} ${c.wunit}`, c.vol && `${c.vol} ${c.vunit}`].filter(Boolean).join(' | ');
       if (p) L.push('   ' + p);
       if (c.haz) L.push(`   HAZARDOUS: ${c.un || 'UN —'} | IMO class ${c.imo || '—'}${c.pg ? ' | PG ' + c.pg : ''}${c.flash ? ' | Flash point ' + c.flash + '°C' : ''}`);
     });
-    const t = totals(d); L.push(`Total gross weight (excl. tare): ${t.kg.toLocaleString()} KG${t.cbm ? ` | Total volume: ${t.cbm} CBM` : ''}`);
+    const t = totals(d); L.push(TK ? `Total weight: ${Math.round(t.kg * 2.20462).toLocaleString()} LB (${t.kg.toLocaleString()} KG)${t.cbm ? ` | ${t.cbm} CBM` : ''}` : `Total gross weight (excl. tare): ${t.kg.toLocaleString()} KG${t.cbm ? ` | Total volume: ${t.cbm} CBM` : ''}`);
     head('PAYMENT');
     line('Charge type', d.charge_type); line('Payment term', d.pay_term); line('Payer', d.payer); line('Payment location', d.pay_location);
     if (d.comments) { head('COMMENTS'); L.push(d.comments); }
-    L.push('', d.mode === 'AIR' ? 'Kindly confirm space, routing, flight details, rate and acceptance cut-off.' : d.mode === 'FCL' ? 'Kindly confirm space, equipment availability, cut-offs and rate.' : 'Kindly confirm acceptance, stowage, space, cut-offs and rate.', '', 'Best regards,');
+    L.push('', TK ? 'Kindly confirm the truck, driver details, pick-up appointment and rate (rate confirmation).' : d.mode === 'AIR' ? 'Kindly confirm space, routing, flight details, rate and acceptance cut-off.' : d.mode === 'FCL' ? 'Kindly confirm space, equipment availability, cut-offs and rate.' : 'Kindly confirm acceptance, stowage, space, cut-offs and rate.', '', 'Best regards,');
     if (d.contact_name) L.push(d.contact_name);
-    L.push(BRAND); if (d.share_iata !== false && iata) L.push('IATA: ' + iata); if (d.contact_phone) L.push('Tel: ' + d.contact_phone); if (d.contact_email) L.push(d.contact_email);
+    L.push(BRAND); if (!TK && d.share_iata !== false && iata) L.push('IATA: ' + iata); if (d.contact_phone) L.push('Tel: ' + d.contact_phone); if (d.contact_email) L.push(d.contact_email);
     const out = [];
     L.forEach((l, i) => { if (/^== .* ==$/.test(l)) { const nx = L.slice(i + 1).find(x => x.trim() !== ''); if (!nx || /^== .* ==$/.test(nx) || /^Kindly confirm/.test(nx)) { if (out[out.length - 1] === '') out.pop(); return; } } out.push(l); });
     return out.join('\n').replace(/\n{3,}/g, '\n\n');
@@ -446,7 +479,7 @@
   function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
   function printReq(d) {
     const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups to print', 'err'); return; }
-    w.document.write(`<title>${esc(subject(d))}</title><style>body{font:13px/1.5 system-ui,sans-serif;margin:40px;color:#111}h1{font-size:18px;margin:0 0 4px}pre{white-space:pre-wrap;font:12.5px/1.55 ui-monospace,Menlo,monospace}</style><h1>${BRAND} — Booking Request</h1><div>${esc(subject(d))}</div><hr><pre>${esc(buildText(d))}</pre>`);
+    w.document.write(`<title>${esc(subject(d))}</title><style>body{font:13px/1.5 system-ui,sans-serif;margin:40px;color:#111}h1{font-size:18px;margin:0 0 4px}pre{white-space:pre-wrap;font:12.5px/1.55 ui-monospace,Menlo,monospace}</style><h1>${BRAND} — ${d.mode === 'TRUCK' ? 'Load Tender' : 'Booking Request'}</h1><div>${esc(subject(d))}</div><hr><pre>${esc(buildText(d))}</pre>`);
     w.document.close(); w.focus(); w.print();
   }
   function genRef() { const n = new Date(); return `MGL-${String(n.getFullYear()).slice(2)}${String(n.getMonth() + 1).padStart(2, '0')}${String(n.getDate()).padStart(2, '0')}-${Math.floor(100 + Math.random() * 900)}`; }

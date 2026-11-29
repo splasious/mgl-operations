@@ -201,4 +201,86 @@ async function seedCrm(app, pool) {
     console.log('Demo data: CRM ready (' + orgs.length + ' companies)');
   } finally { srv.close(); }
 }
-module.exports = { seed, seedBulk, seedCrm, PEOPLE, PW, DOMAIN: D };
+/* ---------- US trucking + import shipments (runs once, marker demo_trk_imp_v1) ---------- */
+async function seedTruckImport(app, pool) {
+  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
+  if (!(await pool.sys("SELECT pg_try_advisory_lock(7342005) AS ok")).rows[0].ok) return;
+  if ((await pool.sys("SELECT 1 FROM mgl.app_setting WHERE key = 'demo_trk_imp_v1'")).rowCount) return;
+  if (!(await pool.sys('SELECT 1 FROM mgl.app_user WHERE lower(email) = $1', ['asha@' + D])).rowCount) return;
+  let seed = 4242; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = a => a[Math.floor(rnd() * a.length)], between = (a, b) => a + rnd() * (b - a), r0 = v => Math.round(v), r2 = v => Math.round(v * 100) / 100;
+  const TRUCK = [['Doral, FL 33166', 'Atlanta, GA 30336', 662, 'FTL — Full truckload', "53' Dry van"], ['Newark, NJ 07114', 'Philadelphia, PA 19153', 95, 'FTL — Full truckload', "53' Dry van"],
+    ['Port Newark, NJ (APM Terminal)', 'Edison, NJ 08817', 25, 'Drayage — port / rail container', "40' Container on chassis"], ['Houston, TX 77029', 'Dallas, TX 75212', 240, 'FTL — Full truckload', "53' Reefer"],
+    ['Savannah, GA (Garden City Terminal)', 'Charlotte, NC 28208', 250, 'Drayage — port / rail container', "40' Container on chassis"], ['Miami, FL 33122', 'Orlando, FL 32824', 235, 'LTL — Less than truckload', "53' Dry van"],
+    ['Port Everglades, FL', 'Doral, FL 33178', 30, 'Drayage — port / rail container', "20' Container on chassis"], ['Newark, NJ 07105', 'Boston, MA 02128', 220, 'FTL — Full truckload', "53' Dry van"],
+    ['Houston, TX 77015', 'New Orleans, LA 70123', 350, 'Flatbed / heavy haul', "48' Flatbed"], ['Jacksonville, FL 32226', 'Tampa, FL 33619', 200, 'FTL — Full truckload', "53' Dry van"]];
+  const IMP = { FCL: [['Shanghai (CNSHA), China', 'Newark, NJ'], ['Ningbo (CNNGB), China', 'Savannah, GA'], ['Nhava Sheva (INNSA), India', 'Newark, NJ'], ['Rotterdam (NLRTM), Netherlands', 'Houston, TX'], ['Busan (KRPUS), South Korea', 'Savannah, GA'], ['Cartagena (COCTG), Colombia', 'Miami, FL']],
+    AIR: [['Frankfurt (FRA), Germany', 'New York (JFK)'], ['Shanghai (PVG), China', 'Miami (MIA)'], ['Delhi (DEL), India', 'New York (JFK)']], LCL: [['Shenzhen (CNSZX), China', 'Miami, FL'], ['Mundra (INMUN), India', 'Newark, NJ']] };
+  const TRK = ['J.B. Hunt', 'Schneider', 'Landstar', 'Garden State Trucking', 'Sunshine Cartage', 'Lone Star Drayage'], IMPC = { FCL: ['MSC', 'Maersk', 'CMA CGM', 'COSCO', 'ONE'], AIR: ['Lufthansa Cargo', 'Emirates SkyCargo', 'Qatar Airways Cargo'], LCL: ['ECU Worldwide', 'Shipco Transport'] };
+  const owners = ['asha', 'ravi', 'maria', 'bob', 'director.miami', 'asha', 'maria', 'ravi'];
+  const jobs = []; let n = 0;
+  const add = (kind, mode, count) => { for (let k = 0; k < count; k++) { const ago = Math.floor(between(4, 330)), d = new Date(); d.setDate(d.getDate() - ago); jobs.push({ kind, mode, ago, year: d.getFullYear(), owner: owners[n % owners.length], n: n++ }); } };
+  add('TRUCK', 'TRUCK', 24); add('IMP', 'FCL', 12); add('IMP', 'AIR', 5); add('IMP', 'LCL', 3);
+  jobs.sort((a, b) => b.ago - a.ago); const seq = {};
+  jobs.forEach(j => { seq[j.year] = (seq[j.year] || 3000) + 1; j.ref = `MGL-${j.year}-${String(seq[j.year]).padStart(5, '0')}`; });
+  const srv = await new Promise(ok => { const s = http.createServer(app).listen(0, '127.0.0.1', () => ok(s)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const mk = () => { let c = ''; return async (method, p, body) => { const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', Cookie: c }, body: body ? JSON.stringify(body) : undefined }); const sc = r.headers.get('set-cookie'); if (sc) c = sc.split(';')[0]; const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(`${method} ${p}: ${j.error || r.status}`); return j; }; };
+  try {
+    console.log(`Demo data: adding ${jobs.length} trucking / import shipments…`);
+    const as = {}; for (const [, user] of PEOPLE) { as[user] = mk(); await as[user]('POST', '/api/auth/login', { email: `${user}@${D}`, password: PW }); }
+    const one = async j => {
+      const api = as[j.owner], date = day(-j.ago), lines = [], L = (code, sec, desc, basis, q, sell, buy) => lines.push({ code, sec, desc, basis, qty: String(q), sell: String(r2(sell)), buy: String(r2(buy)), cur: 'USD', _q: q });
+      let quote, client = pick(CUSTOMERS), carrier, pol, pod, equipment = [], kg = 0, form;
+      if (j.kind === 'TRUCK') {
+        const [a, b, miles, scope, eq] = pick(TRUCK), q = /Dray/.test(scope) && rnd() < 0.4 ? 2 : 1; pol = a; pod = b; carrier = pick(TRK); equipment = [{ qty: q, type: eq }]; kg = q * r0(between(8000, 19000));
+        const lhBuy = /Dray/.test(scope) ? between(380, 650) : Math.max(450, miles * between(2.1, 2.7)), lhSell = lhBuy * between(1.13, 1.22), basis = /Dray/.test(scope) ? 'Per container' : 'Per truck';
+        L('LH', 'F', 'Line haul (trucking)', basis, q, lhSell, lhBuy); L('FSCT', 'F', 'Fuel surcharge (trucking)', basis, q, lhSell * 0.14, lhBuy * 0.14);
+        if (/Dray/.test(scope)) { L('PIER', 'O', 'Pier pass / clean truck fee', 'Per container', q, 75, 75); L('CHAS', 'F', 'Chassis rental', 'Per day', q * 2, 45, 32); }
+        if (/LTL/.test(scope)) L('LIFT', 'D', 'Liftgate at delivery', 'Per shipment', 1, 95, 65);
+        if (/Flat/.test(scope)) L('TOLL', 'F', 'Tolls / scale tickets', 'Lump sum', 1, 120, 120);
+        if (rnd() < 0.25) L('DETD', 'D', 'Detention at delivery (after free time)', 'Per hour', 2, 85, 65);
+        quote = { mode: 'TRUCK', scope, miles: String(miles), transit: String(Math.max(1, Math.ceil(miles / 500))), free_o: '2', free_d: '2', receipt: pol, delivery: pod };
+        form = { mode: 'TRUCK', move_type: scope, truck: equipment.map(e => ({ ...e, miles: String(miles) })), dep_date: day(-j.ago + 3) };
+      } else {
+        const mode = j.mode; [pol, pod] = pick(IMP[mode]); carrier = pick(IMPC[mode]);
+        if (mode === 'FCL') { const q = rnd() < 0.6 ? 1 : 2, eq = rnd() < 0.7 ? '40HC' : '20GP'; equipment = [{ qty: q, type: EQ[eq] }]; kg = q * r0(between(9000, 21000));
+          const ofr = eq === '40HC' ? between(1800, 4200) : between(1200, 2900); L('OFR', 'F', 'Ocean freight', 'Per container', q, ofr + between(250, 520), ofr);
+          L('DTHC', 'D', 'Destination terminal handling', 'Per container', q, 450, 450); L('DO', 'D', 'Delivery order / release', 'Per B/L', 1, 85, 50); L('DEL', 'D', 'Delivery trucking (drayage)', 'Per container', q, between(650, 900), between(480, 600));
+        } else if (mode === 'AIR') { kg = r0(between(250, 1800)); const b = between(2.6, 4.8); L('AFR', 'F', 'Air freight (chargeable weight)', 'Per KG', kg, b + between(0.25, 0.5), b); L('DHC', 'D', 'Destination airport handling', 'Per shipment', 1, 165, 120);
+        } else { const wm = r0(between(4, 14)); kg = wm * 420; const b = between(60, 105); L('OFR', 'F', 'LCL ocean freight', 'Per W/M', wm, b + between(18, 30), b); L('CFSD', 'D', 'Destination CFS / devanning', 'Per W/M', wm, 28, 20); L('DO', 'D', 'Delivery order / release', 'Per B/L', 1, 85, 50); }
+        if (mode !== 'AIR') L('ISF', 'D', 'ISF 10+2 filing', 'Per shipment', 1, 75, 30);
+        L('CCI', 'D', 'Import customs clearance', 'Per shipment', 1, 175, 85); L('CBOND', 'D', 'Customs bond (single entry)', 'Per shipment', 1, 85, 50);
+        quote = { mode, dir: 'Import', scope: mode === 'AIR' ? 'Airport to Door' : mode === 'LCL' ? 'CFS to Door' : 'Port to Door (CY/SD)', incoterm: pick(['FOB', 'EXW', 'FCA']), transit: String(mode === 'AIR' ? 3 : r0(between(18, 38))), free_d: mode === 'AIR' ? '' : '7' };
+        form = { mode: mode === 'LCL' ? 'FCL' : mode, dir: 'Import', containers: equipment };
+      }
+      const sell = r2(lines.reduce((a, l) => a + l._q * +l.sell, 0)), buy = r2(lines.reduce((a, l) => a + l._q * +l.buy, 0)), profit = r2(sell - buy);
+      const status = j.ago < 8 ? (rnd() < 0.5 ? 'Draft' : 'Sent') : rnd() < 0.72 ? 'Accepted' : rnd() < 0.55 ? 'Rejected' : 'Sent';
+      const teu = j.kind === 'TRUCK' ? 0 : equipment.reduce((a, e) => a + e.qty * (/^20/.test(e.type) ? 1 : 2), 0), sales = PEOPLE.find(p => p[1] === j.owner)[0];
+      Object.assign(quote, { date, valid: day(-j.ago + (j.kind === 'TRUCK' ? 7 : 14)), pol, pod, carrier, currency: 'USD', status, sales, gross: String(kg), equipment, charges: lines.map(({ _q, ...l }) => l), commodity: pick(['General cargo', 'Retail goods on pallets', 'Furniture', 'Auto parts', 'Electronics', 'Foodstuff (dry)', 'Machinery & parts', 'Textiles']), rev: 1 });
+      await api('PUT', '/api/quotations/' + j.ref, { force: true, record: { ref: j.ref, client: { company: client, contact: 'Accounts', email: 'accounts@example.com', country: 'United States' }, quote },
+        calc: { sell, buy, profit, margin: r2(profit / sell * 100), sellUSD: sell, profitUSD: profit, teu, chargeable: j.mode === 'AIR' ? kg : null, lines: lines.map(l => ({ qty: l._q, auto: false, amtBuy: r2(l._q * +l.buy), amtSell: r2(l._q * +l.sell) })) } });
+      if (status !== 'Accepted') return;
+      const etd = day(-j.ago + (j.kind === 'TRUCK' ? 3 : 10)), cid = carrier.toLowerCase().replace(/[^a-z]/g, '').slice(0, 12), bkg = j.kind === 'TRUCK' ? 'LT' + String(500000 + j.n * 71) : carrier.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() + String(8000000 + j.n * 131);
+      await api('PUT', '/api/bookings/' + j.ref, { force: true,
+        record: { ref: j.ref, status: 'Confirmed', form: { fwd_ref: j.ref, pol, pod, receipt: pol, delivery: pod, shipper: j.kind === 'TRUCK' ? client : 'Overseas supplier c/o ' + pol.split(',')[0], consignee: j.kind === 'TRUCK' ? 'Receiver c/o ' + pod.split(',')[0] : client, etd, carriers: [cid], cargo: [{ desc: quote.commodity, gross: String(kg), wunit: 'KG' }], ...form }, req: { [cid]: { status: 'Confirmed', channel: 'EMAIL', sent_at: day(-j.ago + 1) + 'T10:00', resp_at: day(-j.ago + 1) + 'T14:00', bkg_no: bkg, etd } } },
+        summary: { status: 'Confirmed', mode: form.mode, dir: form.dir || 'Domestic', pol, pod, shipper: client, commodity: quote.commodity, etd, teu, units: equipment.reduce((a, e) => a + e.qty, 0), gross_kg: kg, quote_no: j.ref + '-Q1', confirmed_carrier: carrier, carrier_booking_no: bkg,
+          requests: [{ carrierId: cid, carrierName: carrier, channel: 'EMAIL', status: 'Confirmed', sent_at: day(-j.ago + 1) + 'T10:00', resp_at: day(-j.ago + 1) + 'T14:00', bkg_no: bkg }] } });
+      if (j.ago < 14) return;
+      const idate = day(-j.ago + (j.kind === 'TRUCK' ? 5 : 12)), terms = pick(['Due on receipt', 'Net 15', 'Net 30']), due = day(-j.ago + (j.kind === 'TRUCK' ? 5 : 12) + ({ 'Due on receipt': 0, 'Net 15': 15, 'Net 30': 30 })[terms]);
+      const paid = j.ago > 70 ? rnd() < 0.93 : j.ago > 40 ? rnd() < 0.6 : rnd() < 0.25, st = paid ? 'Paid' : 'Sent', no = j.ref.replace(/-/g, '');
+      const inv = { id: 'demo-inv-' + j.ref, inv_no: no, type: 'Invoice', status: st, ref: j.ref, date: idate, due, terms, currency: 'USD', tax_rate: 0,
+        bill_to: { company: client, contact: 'Accounts' }, ship_to: { company: client, place: pod }, ship: { mode: j.kind === 'TRUCK' ? `Trucking (USA) · ${quote.miles} miles` : `${j.mode} · Import`, carrier, booking_no: bkg, pol, pod, etd, sales_rep: sales },
+        lines: lines.map((l, k) => ({ id: 'l' + k, code: l.code, sec: l.sec, desc: l.desc, qty: l._q, rate: +l.sell, cost: +l.buy, cur: 'USD', amount: r2(l._q * +l.sell) })),
+        display: { mode: 'breakup', qtyRate: true, ship: true, bank: true, sections: true }, recipients: [{ email: 'accounts@example.com', name: 'Accounts', role: 'to', on: true }], attachments: [], qb: {},
+        payments: paid ? [{ date: day(-j.ago + 14 + Math.floor(between(3, 35))), method: pick(['Wire transfer', 'ACH', 'Check']), ref: 'PMT-' + no.slice(-5), amount: sell }] : [], events: [{ status: st, at: new Date().toISOString(), note: 'Demo' }], sent_at: idate + 'T12:00:00Z',
+        totals: { subtotal: sell, tax: 0, total: sell, paid: paid ? sell : 0, balance: paid ? 0 : sell, cost: buy, profit }, total: sell, balance: paid ? 0 : sell };
+      await api('POST', '/api/invoices/bulk', { versions: {}, records: [inv] });
+    };
+    const byOwner = {}; jobs.forEach(j => (byOwner[j.owner] = byOwner[j.owner] || []).push(j));
+    await Promise.all(Object.values(byOwner).map(async L => { for (const j of L) await one(j); }));
+    await pool.sys(`INSERT INTO mgl.app_setting (key, value) VALUES ('demo_trk_imp_v1', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify({ at: new Date().toISOString(), shipments: jobs.length })]);
+    console.log('Demo data: trucking / import shipments ready');
+  } finally { srv.close(); }
+}
+
+module.exports = { seed, seedBulk, seedCrm, seedTruckImport, PEOPLE, PW, DOMAIN: D };

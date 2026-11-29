@@ -100,7 +100,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .logo svg{flex:none}
 .logo strong{display:block;font-size:15px;letter-spacing:.01em;line-height:1.1}
 .logo small{display:block;font-size:11px;opacity:.7;letter-spacing:.06em;text-transform:uppercase}
-.modes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.modes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 @media (max-width:820px){.modes{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:480px){.modes{grid-template-columns:1fr 1fr}}
 .mode{position:relative;display:flex;flex-direction:column;gap:8px;border:1px solid var(--border);background:var(--field);border-radius:var(--radius-sm,10px);padding:12px;cursor:pointer;transition:all .15s;color:var(--muted)}
@@ -204,8 +204,16 @@ button,input,select,textarea{font:inherit;color:inherit}
 .btn-g:hover{background:var(--accent-soft)}
 .btn[disabled]{opacity:.45;pointer-events:none}
 /* modes */
-.modes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-@media(max-width:1000px){.modes{grid-template-columns:repeat(3,1fr)}}
+.modes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+@media(max-width:1100px){.modes{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:600px){.modes{grid-template-columns:repeat(2,1fr)}}
+.dirbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--field)}
+.seg button{border:0;background:none;padding:7px 16px;font:inherit;font-weight:600;font-size:13px;color:var(--muted);cursor:pointer}
+.seg button+button{border-left:1px solid var(--border)}
+.seg button.on{background:var(--accent);color:#fff}
+.seg button:disabled{cursor:not-allowed;opacity:.5}
+.dirbar .hint{font-size:12px;color:var(--muted)}
 .mode{position:relative;border:1px solid var(--border);border-radius:8px;padding:10px;cursor:pointer;display:flex;flex-direction:column;gap:6px;background:var(--field);color:var(--muted)}
 .mode input{position:absolute;opacity:0}
 .mode strong{color:var(--text);font-size:13px}.mode small{font-size:10.5px;line-height:1.25}
@@ -352,7 +360,7 @@ body.wide .aside{display:none}body.wide .layout{grid-template-columns:196px minm
 .sendopt[disabled]{opacity:.5;cursor:not-allowed}
 
 
-.modes{grid-template-columns:repeat(5,minmax(0,1fr))}@media(max-width:1000px){.modes{grid-template-columns:repeat(3,1fr)}}
+.modes{grid-template-columns:repeat(6,minmax(0,1fr))}@media(max-width:1000px){.modes{grid-template-columns:repeat(3,1fr)}}
 .mode svg{color:inherit}.mode .mtext strong{font-size:13px}
 .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .main{gap:16px}.view>.main{display:flex;flex-direction:column}
@@ -394,23 +402,23 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
 <div class="refchip"><div><small>MGL Ref</small><strong id="refv">—</strong></div><button data-act="copyref" title="Copy MGL Ref">Copy</button></div>
 <div class="search"><input id="openref" list="reflist" placeholder="Open booking — MGL Ref, shipper or port…" aria-label="Open booking"></div>
 <span class="sp"></span><span class="saved" id="saved"></span><button class="btn btn-p" data-act="new">＋ New booking</button></header></div>
-<div class="layout"><nav class="nav"><div class="grp">Booking module</div><a href="#" data-nav="booking"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M9 16l2 2 4-4"/></svg>Booking Request</a><div class="secnav"><a href="#s-mode" data-sec="s-mode"><i></i>Mode, carriers & IATA</a><a href="#s-parties" data-sec="s-parties"><i></i>Parties</a><a href="#s-refs" data-sec="s-refs"><i></i>References</a><a href="#s-route" data-sec="s-route"><i></i>Transport</a><a href="#s-equip" data-sec="s-equip"><i></i>FCL Container — equipment</a><a href="#s-cargo" data-sec="s-cargo"><i></i>Cargo</a><a href="#s-pay" data-sec="s-pay"><i></i>Payment</a><a href="#s-notes" data-sec="s-notes"><i></i>Comments & notifications</a><a href="#s-tpl" data-sec="s-tpl"><i></i>Templates</a><a href="#s-resp" data-sec="s-resp"><i></i>Carrier responses</a><div class="prog"><span id="pct">0%</span> complete<div class="bar"><b id="pbar" style="width:0"></b></div></div></div><a href="#" data-nav="register"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Register & insights</a><a href="#" data-nav="carriers"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 17h20l-2 4H4z"/><path d="M5 17V9h6v8M11 12h7l2 5"/><path d="M8 9V5"/></svg>Carrier connections</a><div class="grp">Admin</div><a href="#" data-nav="settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings &amp; API</a></nav>
+<div class="layout"><nav class="nav"><div class="grp">Booking module</div><a href="#" data-nav="booking"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M9 16l2 2 4-4"/></svg>Booking Request</a><div class="secnav"><a href="#s-mode" data-sec="s-mode"><i></i>Mode, carriers & IATA</a><a href="#s-parties" data-sec="s-parties"><i></i>Parties</a><a href="#s-refs" data-sec="s-refs"><i></i>References</a><a href="#s-route" data-sec="s-route"><i></i>Transport</a><a href="#s-equip" data-sec="s-equip"><i></i><span data-mode-label>FCL Container</span> — equipment</a><a href="#s-cargo" data-sec="s-cargo"><i></i>Cargo</a><a href="#s-pay" data-sec="s-pay"><i></i>Payment</a><a href="#s-notes" data-sec="s-notes"><i></i>Comments & notifications</a><a href="#s-tpl" data-sec="s-tpl"><i></i>Templates</a><a href="#s-resp" data-sec="s-resp"><i></i>Carrier responses</a><div class="prog"><span id="pct">0%</span> complete<div class="bar"><b id="pbar" style="width:0"></b></div></div></div><a href="#" data-nav="register"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Register & insights</a><a href="#" data-nav="carriers"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 17h20l-2 4H4z"/><path d="M5 17V9h6v8M11 12h7l2 5"/><path d="M8 9V5"/></svg>Carrier connections</a><div class="grp">Admin</div><a href="#" data-nav="settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings &amp; API</a></nav>
 <main class="main">
 <section class="view" data-view="booking">
 <div class="vh"><div><h1>Booking Request</h1><p>One request → every carrier you choose, by email, MGL server or carrier API. Replies are tracked below under the same MGL Ref.</p></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="dup">Duplicate as new MGL Ref</button><button class="btn" data-act="ai-check">✦ Check booking</button><button class="btn btn-p" data-act="send">Review &amp; send to carriers →</button></div></div>
-<form id="bk" class="main" novalidate><section class="card" id="s-mode"><h2><span class="num">1</span>Mode, carriers &amp; IATA</h2><div class="mode-wrap"><div class="f-label" style="margin-bottom:10px">Shipment mode<b>*</b></div><div class="modes" role="radiogroup" aria-label="Shipment mode"><label class="mode"><input type="radio" name="mode" value="FCL" checked><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18v10H3z"/><path d="M7 8v10M11 8v10M15 8v10M19 8v10"/></svg><span class="mtext"><strong>FCL Container</strong><small>Full container load</small></span></label><label class="mode"><input type="radio" name="mode" value="OOG"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 17h20M4 17v-3h16v3"/><path d="M6 14V7h12v7" stroke-dasharray="2 2"/><path d="M3 10H1m22 0h-2"/></svg><span class="mtext"><strong>OOG</strong><small>Open top, flat rack, platform</small></span></label><label class="mode"><input type="radio" name="mode" value="BB"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18"/><path d="M5 20v-6h6v6M13 20V9h6v11"/><path d="M16 9V4M14 4h4"/></svg><span class="mtext"><strong>Breakbulk</strong><small>Project & heavy lift</small></span></label><label class="mode"><input type="radio" name="mode" value="RORO"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15l2-5h10l3 5"/><path d="M2 15h20v3H2z"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg><span class="mtext"><strong>RoRo</strong><small>Vehicles & rolling cargo</small></span></label><label class="mode"><input type="radio" name="mode" value="AIR"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 14l20-7-6 13-3-5-5 2z"/><path d="M13 15l-2 5"/></svg><span class="mtext"><strong>Air Freight</strong><small>Airport to airport / door</small></span></label></div></div><div style="height:22px"></div><div class="carriers-wrap" id="carriers-wrap"><div class="f-label" style="margin-bottom:10px"><span class="carrier-who">Shipping lines</span> to send this request to<b>*</b> <span class="hint">— pick one or many; each line gets its own pre-filled email</span></div><div id="carriers" class="carriers"></div></div><div style="height:18px"></div>
+<form id="bk" class="main" novalidate><section class="card" id="s-mode"><h2><span class="num">1</span>Mode, carriers &amp; IATA</h2><div class="mode-wrap"><div class="f-label" style="margin-bottom:10px">Shipment mode<b>*</b></div><div class="modes" role="radiogroup" aria-label="Shipment mode"><label class="mode"><input type="radio" name="mode" value="FCL" checked><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18v10H3z"/><path d="M7 8v10M11 8v10M15 8v10M19 8v10"/></svg><span class="mtext"><strong>FCL Container</strong><small>Full container load</small></span></label><label class="mode"><input type="radio" name="mode" value="OOG"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 17h20M4 17v-3h16v3"/><path d="M6 14V7h12v7" stroke-dasharray="2 2"/><path d="M3 10H1m22 0h-2"/></svg><span class="mtext"><strong>OOG</strong><small>Open top, flat rack, platform</small></span></label><label class="mode"><input type="radio" name="mode" value="BB"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18"/><path d="M5 20v-6h6v6M13 20V9h6v11"/><path d="M16 9V4M14 4h4"/></svg><span class="mtext"><strong>Breakbulk</strong><small>Project & heavy lift</small></span></label><label class="mode"><input type="radio" name="mode" value="RORO"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15l2-5h10l3 5"/><path d="M2 15h20v3H2z"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg><span class="mtext"><strong>RoRo</strong><small>Vehicles & rolling cargo</small></span></label><label class="mode"><input type="radio" name="mode" value="AIR"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 14l20-7-6 13-3-5-5 2z"/><path d="M13 15l-2 5"/></svg><span class="mtext"><strong>Air Freight</strong><small>Airport to airport / door</small></span></label><label class="mode"><input type="radio" name="mode" value="TRUCK"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 6h13v10H1z"/><path d="M14 9h4l3 3v4h-7z"/><circle cx="5.5" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/></svg><span class="mtext"><strong>Trucking</strong><small>USA local · FTL / LTL / dray</small></span></label></div><div class="g g3" data-mode-show="FCL OOG BB RORO AIR" style="margin-top:12px"><label class="f"><span>Direction</span><select name="dir"><option value="Export">Export — from the USA</option><option value="Import">Import — into the USA</option></select></label></div></div><div style="height:22px"></div><div class="carriers-wrap" id="carriers-wrap"><div class="f-label" style="margin-bottom:10px"><span class="carrier-who">Shipping lines</span> to send this request to<b>*</b> <span class="hint">— pick one or many; each line gets its own pre-filled email</span></div><div id="carriers" class="carriers"></div></div><div style="height:18px"></div>
 <div class="g g2">
 <label class="f "><span>Contract / service contract no.</span><input type="text" name="contract" placeholder="e.g. 25-1234 (optional)" value=""></label>
 <label class="f "><span>Booking office</span><input type="text" name="booking_office" placeholder="e.g. Miami, FL" value=""><small class="hint">Recommended</small></label>
 <label class="f "><span>Carrier booking no.</span><input type="text" name="carrier_bkg" placeholder="Only for amendments" value=""><small class="hint">Leave blank for a new booking</small></label>
-<label class="f "><span data-air="Requested no. of AWBs">Requested no. of B/Ls</span><input type="number" name="bl_count" placeholder="1" value="" min="1"></label>
+<label class="f "><span data-air="Requested no. of AWBs" data-truck="Requested no. of BOLs">Requested no. of B/Ls</span><input type="number" name="bl_count" placeholder="1" value="" min="1"></label>
 </div>
-<div class="g g2 iata-row">
+<div class="g g2 iata-row" data-mode-show="FCL OOG BB RORO AIR">
 <label class="f "><span data-air="IATA agent code (booking agent)">MGL IATA no.</span><input type="text" name="iata_code" placeholder="e.g. 01-1 2345/6789" value=""><small class="hint">From Settings — IATA agent code shared with the carrier / airline</small></label>
 <label class="chk"><input type="checkbox" name="share_iata" value="Yes" checked><span>Share MGL IATA no. on this booking request</span></label>
 </div>
-<div class="g g2">
+<div class="g g2" data-mode-show="FCL OOG BB RORO AIR">
 <label class="chk"><input type="checkbox" name="nofile" value="Yes"><span>Carrier does NOT file (we self-file AMS/ACI)</span></label>
 <label class="f "><span>Filer ID / SCAC</span><input type="text" name="filer_id" placeholder="Enter ID…" value="" data-disable-unless="nofile" disabled></label>
 <label class="chk"><input type="checkbox" name="distinct_release" value="Yes"><span>Distinct release number per container</span></label>
@@ -434,27 +442,27 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
 <label class="f "><span>Purchase order no(s).</span><input type="text" name="po" placeholder="Enter number(s)…" value=""></label>
 </div></section><section class="card" id="s-route"><h2><span class="num">4</span>Transport</h2>
 <div class="g g2">
-<label class="f full"><span>Move type<b>*</b></span><select name="move_type" data-req><option value="">Select move type…</option><option value="Port to Port (CY/CY)" selected>Port to Port (CY/CY)</option><option value="Door to Port (SD/CY)">Door to Port (SD/CY)</option><option value="Port to Door (CY/SD)">Port to Door (CY/SD)</option><option value="Door to Door (SD/SD)">Door to Door (SD/SD)</option><option value="Ramp to Ramp">Ramp to Ramp</option></select></label>
-<label class="f "><span>Place of carrier receipt<b>*</b></span><input type="text" name="receipt" placeholder="City / port / ramp / CY, e.g. Miami, FL" value="" data-req></label>
-<label class="f "><span>Earliest departure date</span><input type="date" name="dep_date" placeholder="" value=""></label>
-<label class="f "><span>Place of carrier delivery<b>*</b></span><input type="text" name="delivery" placeholder="e.g. Jebel Ali, AE" value="" data-req></label>
-<label class="f "><span>Latest delivery date</span><input type="date" name="del_date" placeholder="" value=""></label>
+<label class="f full"><span data-truck="Trucking service">Move type<b>*</b></span><select name="move_type" data-req><option value="">Select move type…</option><option value="Port to Port (CY/CY)" selected>Port to Port (CY/CY)</option><option value="Door to Port (SD/CY)">Door to Port (SD/CY)</option><option value="Port to Door (CY/SD)">Port to Door (CY/SD)</option><option value="Door to Door (SD/SD)">Door to Door (SD/SD)</option><option value="Ramp to Ramp">Ramp to Ramp</option></select></label>
+<label class="f "><span data-truck="Pick-up address">Place of carrier receipt<b>*</b></span><input type="text" name="receipt" placeholder="City / port / ramp / CY, e.g. Miami, FL" value="" data-req data-ph-truck="Street, city, state, ZIP"></label>
+<label class="f "><span data-truck="Pick-up date">Earliest departure date</span><input type="date" name="dep_date" placeholder="" value=""></label>
+<label class="f "><span data-truck="Delivery address">Place of carrier delivery<b>*</b></span><input type="text" name="delivery" placeholder="e.g. Jebel Ali, AE" value="" data-req data-ph-truck="Street, city, state, ZIP"></label>
+<label class="f "><span data-truck="Deliver by">Latest delivery date</span><input type="date" name="del_date" placeholder="" value=""></label>
 </div>
-<p class="rule">ⓘ Enter at least one of: <strong>Earliest departure</strong>, <strong>Latest delivery</strong>, or <strong>Vessel + Voyage</strong> (Airline + Flight no. for air).</p>
-<div class="optblock-toggle"><label class="chk"><input type="checkbox" name="pre_on" value="Yes"><span>Add pre-carriage (optional)</span></label></div>
+<p class="rule">ⓘ Enter at least one of: <strong>Earliest departure</strong>, <strong>Latest delivery</strong>, or <strong>Vessel + Voyage</strong> (Airline + Flight no. for air; pick-up or delivery date for trucking).</p>
+<div class="optblock-toggle" data-mode-show="FCL OOG BB RORO AIR"><label class="chk"><input type="checkbox" name="pre_on" value="Yes"><span>Add pre-carriage (optional)</span></label></div>
 <div class="optblock" data-optblock="pre_on" hidden><div class="g g3">
 <label class="f "><span>Mode</span><select name="pre_mode"><option value="" selected>Mode…</option><option value="Truck">Truck</option><option value="Rail">Rail</option><option value="Barge">Barge</option><option value="Feeder vessel">Feeder vessel</option></select></label><label class="f "><span>From</span><input type="text" name="pre_from" placeholder="Origin inland point" value=""></label><label class="f "><span>Date</span><input type="date" name="pre_date" placeholder="" value=""></label>
 </div></div>
-<div class="subhead"><span data-mode-show="FCL OOG BB RORO">Main carriage</span><span data-mode-show="AIR" hidden>Air routing</span></div>
+<div class="subhead"><span data-mode-show="FCL OOG BB RORO">Main carriage</span><span data-mode-show="AIR" hidden>Air routing</span><span data-mode-show="TRUCK" hidden>Pick-up &amp; delivery</span></div>
 <div class="g g2">
-<label class="f "><span data-air="Airport of departure">Port of load</span><input type="text" name="pol" placeholder="e.g. Port Everglades (USPEF)" value="" data-ph-air="e.g. MIA — Miami Intl"></label>
-<label class="f "><span data-air="Flight date">ETD</span><input type="date" name="etd" placeholder="" value=""></label>
-<label class="f "><span data-air="Airport of destination">Port of discharge</span><input type="text" name="pod" placeholder="e.g. Jebel Ali (AEJEA)" value="" data-ph-air="e.g. DXB — Dubai Intl"></label>
-<label class="f "><span>ETA</span><input type="date" name="eta" placeholder="" value=""></label>
-<label class="f "><span data-air="Airline">Vessel</span><input type="text" name="vessel" placeholder="Enter vessel…" value="" data-ph-air="e.g. Emirates SkyCargo"></label>
-<label class="f "><span data-air="Flight no.">Voyage</span><input type="text" name="voyage" placeholder="Enter voyage…" value="" data-ph-air="e.g. EK 214"></label>
+<label class="f "><span data-air="Airport of departure" data-truck="Pick-up city, state / ZIP">Port of load</span><input type="text" name="pol" placeholder="e.g. Port Everglades (USPEF)" value="" data-ph-air="e.g. MIA — Miami Intl" data-ph-truck="e.g. Doral, FL 33166"></label>
+<label class="f "><span data-air="Flight date" data-truck="Pick-up appointment">ETD</span><input type="date" name="etd" placeholder="" value=""></label>
+<label class="f "><span data-air="Airport of destination" data-truck="Delivery city, state / ZIP">Port of discharge</span><input type="text" name="pod" placeholder="e.g. Jebel Ali (AEJEA)" value="" data-ph-air="e.g. DXB — Dubai Intl" data-ph-truck="e.g. Atlanta, GA 30336"></label>
+<label class="f "><span data-truck="Delivery appointment">ETA</span><input type="date" name="eta" placeholder="" value=""></label>
+<label class="f "><span data-air="Airline" data-truck="Truck / trailer no.">Vessel</span><input type="text" name="vessel" placeholder="Enter vessel…" value="" data-ph-air="e.g. Emirates SkyCargo" data-ph-truck="Given by the trucker"></label>
+<label class="f "><span data-air="Flight no." data-truck="Driver name & phone">Voyage</span><input type="text" name="voyage" placeholder="Enter voyage…" value="" data-ph-air="e.g. EK 214" data-ph-truck="Given by the trucker"></label>
 </div>
-<div class="optblock-toggle"><label class="chk"><input type="checkbox" name="on_on" value="Yes"><span>Add on-carriage (optional)</span></label></div>
+<div class="optblock-toggle" data-mode-show="FCL OOG BB RORO AIR"><label class="chk"><input type="checkbox" name="on_on" value="Yes"><span>Add on-carriage (optional)</span></label></div>
 <div class="optblock" data-optblock="on_on" hidden><div class="g g3">
 <label class="f "><span>Mode</span><select name="on_mode"><option value="" selected>Mode…</option><option value="Truck">Truck</option><option value="Rail">Rail</option><option value="Barge">Barge</option><option value="Feeder vessel">Feeder vessel</option></select></label><label class="f "><span>To</span><input type="text" name="on_to" placeholder="Final inland point" value=""></label><label class="f "><span>Date</span><input type="date" name="on_date" placeholder="" value=""></label>
 </div></div></section><section class="card" id="s-equip"><h2><span class="num">5</span><span data-mode-label>FCL Container</span> — equipment</h2><div data-mode-show="FCL"><div id="ctr-rows"></div><button type="button" class="addbtn" data-add="ctr">＋ Add another container type</button></div>
@@ -467,6 +475,7 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
 <label class="f "><span>Cargo ready date</span><input type="date" name="air_ready" placeholder="" value=""></label>
 <label class="chk"><input type="checkbox" name="air_known" value="Yes"><span>Known shipper / cargo screened</span></label>
 </div><div id="air-rows"></div><button type="button" class="addbtn" data-add="air">＋ Add another piece size</button></div>
+<div data-mode-show="TRUCK" hidden><p class="note">Trucking (US domestic): one line per truck / trailer type. For drayage give the container number(s); the load tender goes to the trucking companies you tick above.</p><div id="truck-rows"></div><button type="button" class="addbtn" data-add="truck">＋ Add another truck type</button></div>
 <div class="mode-totals"></div></section><section class="card" id="s-cargo"><h2><span class="num">6</span>Cargo</h2><p class="note"><strong>Note:</strong> The sum of all cargo weights is the gross weight of the cargo (excluding tare) for the <strong>entire booking</strong>. Inaccurate weight declarations can endanger crew, port workers and vessel safety — please verify before sending.</p>
 <div id="cargo-rows"></div><button type="button" class="addbtn" data-add="cargo">＋ Add another commodity</button></section><section class="card" id="s-pay"><h2><span class="num">7</span>Payment</h2>
 <div class="g g2">
@@ -487,7 +496,7 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
 <section class="view" data-view="register" hidden>
 <div class="vh"><div><h1>Booking Register &amp; insights</h1><p>All booking requests by MGL Ref, carrier performance and AI-assisted analysis.</p></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="exp-csv">Export register (CSV)</button><button class="btn" data-act="exp-score">Export scorecard (CSV)</button><button class="btn" data-act="exp-json">Backup (.json)</button><label class="btn">Restore<input type="file" accept=".json" id="imp" hidden></label></div></div>
-<div class="tbar card" style="padding:12px 14px;margin:0"><input class="tin" id="rq" placeholder="Search ref, lane, shipper, carrier, booking no…" style="max-width:300px"><select class="tin" id="rmode" style="max-width:150px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option></select><select class="tin" id="rst" style="max-width:200px"><option value="">All statuses</option><option>Draft</option><option>Awaiting carrier</option><option value="stale">Waiting too long</option><option>Confirmed</option><option>Rolled</option><option>Declined</option><option>Cancelled</option></select><input class="tin" type="date" id="rfrom" style="max-width:150px" aria-label="From"><input class="tin" type="date" id="rto" style="max-width:150px" aria-label="To"><span class="sp"></span><span class="hint" id="rcount"></span></div>
+<div class="tbar card" style="padding:12px 14px;margin:0"><input class="tin" id="rq" placeholder="Search ref, lane, shipper, carrier, booking no…" style="max-width:300px"><select class="tin" id="rmode" style="max-width:150px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option><option value="TRUCK">Trucking</option></select><select class="tin" id="rst" style="max-width:200px"><option value="">All statuses</option><option>Draft</option><option>Awaiting carrier</option><option value="stale">Waiting too long</option><option>Confirmed</option><option>Rolled</option><option>Declined</option><option>Cancelled</option></select><input class="tin" type="date" id="rfrom" style="max-width:150px" aria-label="From"><input class="tin" type="date" id="rto" style="max-width:150px" aria-label="To"><span class="sp"></span><span class="hint" id="rcount"></span></div>
 <div class="kpis" id="kpis"></div>
 <section class="card ai-rep"><h2><span class="num spark">✦</span>AI insights <span class="r"><span class="pill aimode">Built-in</span></span></h2>
 <ul class="ins" id="insights"></ul>
@@ -503,12 +512,12 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
 <div class="g g3" style="margin:0"><div class="note" style="margin:0"><b>Today:</b> email from your mail app, or straight from the MGL server (SMTP) with every send logged against the MGL Ref.</div>
 <div class="note" style="margin:0"><b>Carrier API (ready):</b> bookings are converted to the <b>DCSA Booking 2.0</b> standard — the format DCSA member lines (e.g. Maersk, MSC, CMA CGM, Hapag-Lloyd, ONE, Evergreen, HMM, Yang Ming, ZIM) are adopting. The server sends it once that carrier's API URL and key are set in its <code>.env</code>.</div>
 <div class="note" style="margin:0"><b>Planned:</b> INTTRA / e2open, IATA ONE Record and air marketplaces (cargo.one, WebCargo). Choose the channel now — sending falls back to email until the adapter is switched on.</div></div></section>
-<section class="card"><h2><span class="num">1</span>Carriers <span class="r"><select class="tin" id="cmode" style="width:170px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option></select></span></h2>
+<section class="card"><h2><span class="num">1</span>Carriers <span class="r"><select class="tin" id="cmode" style="width:170px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option><option value="TRUCK">Trucking</option></select></span></h2>
 <div class="tw" style="max-height:560px;overflow:auto"><table class="rp cfgt"><thead><tr><th>Carrier</th><th>Booking desk email(s)</th><th>Channel</th><th>Account code</th><th>Contract / NAC</th><th>Portal URL</th><th></th></tr></thead><tbody id="cbody"></tbody></table></div></section>
 <section class="card"><h2><span class="num">＋</span>Add a shipping line / airline</h2><div class="g g4">
 <label class="f"><span>Name<b>*</b></span><input id="nc-name" placeholder="e.g. Tropical Shipping"></label><label class="f"><span>Full name</span><input id="nc-full" placeholder="Tropical Shipping & Construction Co."></label>
 <label class="f"><span>Booking desk email</span><input id="nc-email" placeholder="bookings@…"></label><label class="f"><span>Channel</span><select id="nc-ch"><option value="EMAIL">Email (your mail app)</option><option value="SERVER">Email via MGL server</option><option value="DCSA">Carrier API — DCSA Booking 2.0</option><option value="INTTRA">INTTRA / e2open</option><option value="PORTAL">Carrier web portal</option><option value="ONERECORD">IATA ONE Record (air)</option><option value="MARKET">cargo.one / WebCargo (air)</option></select></label></div>
-<div class="tbar" style="margin:8px 0 0"><span class="f-label">Modes:</span><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="FCL" checked><span>FCL</span></label><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="OOG" ><span>OOG</span></label><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="BB" ><span>Breakbulk</span></label><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="RORO" ><span>RoRo</span></label><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="AIR" ><span>Air</span></label><span class="sp"></span><button class="btn btn-p" data-act="c-add">Add carrier</button></div></section>
+<div class="tbar" style="margin:8px 0 0"><span class="f-label">Modes:</span><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="FCL" checked><span>FCL</span></label><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="OOG" ><span>OOG</span></label><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="BB" ><span>Breakbulk</span></label><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="RORO" ><span>RoRo</span></label><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="AIR" ><span>Air</span></label><label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="TRUCK" ><span>Trucking</span></label><span class="sp"></span><button class="btn btn-p" data-act="c-add">Add carrier</button></div></section>
 </section>
 <section class="view" data-view="settings" hidden>
 <div class="vh"><div><h1>Settings &amp; API</h1><p>Company identity (IATA, FMC, SCAC), your contact details, PostgreSQL storage and AI.</p></div></div>
@@ -564,15 +573,21 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
     C('avianca', 'Avianca Cargo', 'Avianca Cargo', ['AIR']), C('emirates', 'Emirates SkyCargo', 'Emirates', ['AIR']),
     C('qatar', 'Qatar Cargo', 'Qatar Airways Cargo', ['AIR']), C('lufthansa', 'Lufthansa Cargo', 'Lufthansa Cargo', ['AIR']),
     C('turkish', 'Turkish Cargo', 'Turkish Airlines Cargo', ['AIR']), C('cathay', 'Cathay Cargo', 'Cathay Pacific Cargo', ['AIR']),
-    C('atlas', 'Atlas Air', 'Atlas Air (charter/ACMI)', ['AIR']), C('cargolux', 'Cargolux', 'Cargolux Airlines', ['AIR'])
+    C('atlas', 'Atlas Air', 'Atlas Air (charter/ACMI)', ['AIR']), C('cargolux', 'Cargolux', 'Cargolux Airlines', ['AIR']),
+    C('jbhunt', 'J.B. Hunt', 'FTL, intermodal & drayage', ['TRUCK']), C('schneider', 'Schneider', 'Schneider National — FTL', ['TRUCK']),
+    C('landstar', 'Landstar', 'Flatbed, heavy haul & FTL', ['TRUCK']), C('xpo', 'XPO', 'XPO — LTL', ['TRUCK']),
+    C('odfl', 'Old Dominion', 'Old Dominion — LTL', ['TRUCK']), C('estes', 'Estes', 'Estes Express — LTL', ['TRUCK'])
   ];
   const MODES = {
     FCL: { label: 'FCL Container', rows: 'ctr', who: 'Shipping lines' },
     OOG: { label: 'OOG (Out of Gauge)', rows: 'oog', who: 'Shipping lines' },
     BB: { label: 'Breakbulk', rows: 'bb', who: 'Breakbulk / project carriers' },
     RORO: { label: 'RoRo', rows: 'roro', who: 'RoRo carriers' },
-    AIR: { label: 'Air Freight', rows: 'air', who: 'Airlines' }
+    AIR: { label: 'Air Freight', rows: 'air', who: 'Airlines' },
+    TRUCK: { label: 'Trucking (USA)', rows: 'truck', who: 'Trucking companies' }
   };
+  const MOVE_TRUCK = ['FTL — Full truckload', 'LTL — Less than truckload', 'Drayage — port / rail container', 'Flatbed / heavy haul', 'Expedited / hot shot'];
+  const TRUCK_EQ = ["53' Dry van", "53' Reefer", "48' Flatbed", 'Step deck', 'RGN / lowboy', "Box truck (26')", 'Sprinter / cargo van', "20' Container on chassis", "40' Container on chassis", "45' Container on chassis", "Hot shot (40' gooseneck)"];
   const MOVE_SEA = ['Port to Port (CY/CY)', 'Door to Port (SD/CY)', 'Port to Door (CY/SD)', 'Door to Door (SD/SD)', 'Ramp to Ramp'];
   const MOVE_AIR = ['Airport to Airport', 'Door to Airport', 'Airport to Door', 'Door to Door'];
   const OOG_TYPES = ["20' Open Top (20OT)", "40' Open Top (40OT)", "40' HC Open Top (40OH)", "20' Flat Rack (20FR)", "40' Flat Rack (40FR)", "40' Collapsible Flat Rack (40FC)", "40' Platform (40PL)"];
@@ -665,7 +680,15 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
 <div class="g g4">${inp('Pieces', 'pcs', v, { num: 1, req: 1, def: 1 })}${sel('Packaging', 'pack', v, AIR_PACK)}${inp('Weight per piece (kg)', 'wt', v, { num: 1, req: 1 })}${cb('Stackable', 'stack', v)}</div>
 <div class="g g4">${inp('Length (cm)', 'l', v, { num: 1, req: 1 })}${inp('Width (cm)', 'w', v, { num: 1, req: 1 })}${inp('Height (cm)', 'h', v, { num: 1, req: 1 })}<div class="f"><span>Volumetric wt.</span><div class="calc vw-out">—</div></div></div></div>`;
   }
+  function truckRow(v = {}) {
+    return `<div class="rowcard truck-row">${RH}
+<div class="g g4">${inp('Quantity', 'qty', v, { num: 1, req: 1, def: 1 })}${sel('Truck / trailer type', 'type', v, TRUCK_EQ, { req: 1, cls: 'span3' })}</div>
+<div class="g g4">${inp('Container no(s). (drayage)', 'cont', v, { cls: 'span2', ph: 'e.g. MSCU1234567 — comma separated' })}${inp('Distance (miles)', 'miles', v, { num: 1, ph: 'e.g. 662' })}${inp('Extra stops', 'stops', v, { ph: 'e.g. Orlando, FL' })}</div>
+<div class="g g4">${cb('Liftgate needed', 'liftgate', v)}${cb('Tarps / straps (flatbed)', 'tarps', v)}${cb('Team drivers', 'team', v)}${cb('Temperature controlled', 'reefer', v)}</div>
+<div class="g">${inp('Loading / delivery instructions', 'notes', v, { ph: 'Dock hours, appointment no., forklift on site, driver assist…' })}</div></div>`;
+  }
   const ROWS = {
+    truck: { sel: '#truck-rows', tpl: truckRow, label: 'Truck' },
     ctr: { sel: '#ctr-rows', tpl: ctrRow, label: 'Container' }, oog: { sel: '#oog-rows', tpl: oogRow, label: 'OOG unit' },
     bb: { sel: '#bb-rows', tpl: bbRow, label: 'Breakbulk item' }, roro: { sel: '#roro-rows', tpl: roroRow, label: 'RoRo unit' },
     air: { sel: '#air-rows', tpl: airRow, label: 'Air piece' }, cargo: { sel: '#cargo-rows', tpl: cargoRow, label: 'Commodity' }
@@ -683,18 +706,19 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
     }
   }
   function syncMode() {
-    const m = getMode(), air = m === 'AIR';
+    const m = getMode(), air = m === 'AIR', trk = m === 'TRUCK';
     $$('[data-mode-show]', form).forEach(b => b.hidden = !b.dataset.modeShow.split(' ').includes(m));
+    $$('.cargo-row [data-k=hs]', form).forEach(i => { if (trk) i.removeAttribute('data-req'); else i.setAttribute('data-req', ''); const s = i.closest('.f')?.querySelector('span'); if (s) s.innerHTML = trk ? 'HS code (optional)' : 'HS code<b>*</b>'; });
     $$('.carrier[data-modes]').forEach(l => { const on = l.dataset.modes.split(' ').includes(m); l.hidden = !on; if (!on) l.querySelector('input').checked = false; });
     $$('.carrier-who').forEach(e => e.textContent = MODES[m].who);
     $$('[data-mode-label]').forEach(e => e.textContent = MODES[m].label);
-    $$('span[data-air]', form).forEach(sp => { if (sp.dataset.sea === undefined) sp.dataset.sea = sp.innerHTML; sp.innerHTML = air ? esc(sp.dataset.air) + (sp.querySelector('b') ? '<b>*</b>' : '') : sp.dataset.sea; });
-    $$('[data-ph-air]', form).forEach(i => { if (i.dataset.phSea === undefined) i.dataset.phSea = i.placeholder; i.placeholder = air ? i.dataset.phAir : i.dataset.phSea; });
-    const mv = form.elements.move_type;
-    if (mv && mv.dataset.mode !== (air ? 'air' : 'sea')) {
-      const list = air ? MOVE_AIR : MOVE_SEA, idx = Math.max(0, (air ? MOVE_SEA : MOVE_AIR).indexOf(mv.value));
-      mv.innerHTML = `<option value="">Select move type…</option>` + list.map(o => `<option>${o}</option>`).join('');
-      mv.value = list[Math.min(idx, list.length - 1)]; mv.dataset.mode = air ? 'air' : 'sea';
+    $$('span[data-air], span[data-truck]', form).forEach(sp => { if (sp.dataset.sea === undefined) sp.dataset.sea = sp.innerHTML; const star = /<b>\*<\/b>/.test(sp.dataset.sea) ? '<b>*</b>' : ''; const alt = trk ? sp.dataset.truck : air ? sp.dataset.air : null; sp.innerHTML = alt ? esc(alt) + star : sp.dataset.sea; });
+    $$('[data-ph-air], [data-ph-truck]', form).forEach(i => { if (i.dataset.phSea === undefined) i.dataset.phSea = i.placeholder; i.placeholder = (trk ? i.dataset.phTruck : air ? i.dataset.phAir : null) || i.dataset.phSea; });
+    const mv = form.elements.move_type, kind = trk ? 'truck' : air ? 'air' : 'sea';
+    if (mv && mv.dataset.mode !== kind) {
+      const list = trk ? MOVE_TRUCK : air ? MOVE_AIR : MOVE_SEA, prev = mv.dataset.mode === 'truck' ? MOVE_TRUCK : mv.dataset.mode === 'air' ? MOVE_AIR : MOVE_SEA, idx = Math.max(0, prev.indexOf(mv.value)), keep = list.includes(mv.value) ? mv.value : null;
+      mv.innerHTML = `<option value="">${trk ? 'Select service…' : 'Select move type…'}</option>` + list.map(o => `<option>${o}</option>`).join('');
+      mv.value = keep || list[Math.min(idx, list.length - 1)]; mv.dataset.mode = kind;
     }
     $$('.vw-out', form).forEach(o => { const r = o.closest('.air-row'), v = rowVals(r); const vw = num(v.l) * num(v.w) * num(v.h) / 6000 * (num(v.pcs) || 1); o.textContent = vw ? Math.round(vw * 10) / 10 + ' kg' : '—'; });
     const mt = $('.mode-totals', form); if (mt) { const t = totals(collect()); mt.innerHTML = modeTotalsHTML(m, t); }
@@ -702,6 +726,7 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
   function modeTotalsHTML(m, t) {
     if (m === 'AIR') return `<div><small>Pieces</small><strong>${t.pcs}</strong></div><div><small>Actual weight</small><strong>${t.airKg.toLocaleString()} kg</strong></div><div><small>Volumetric (÷6000)</small><strong>${t.volKg.toLocaleString()} kg</strong></div><div class="hl"><small>Chargeable weight</small><strong>${t.chg.toLocaleString()} kg</strong></div>`;
     if (m === 'FCL') return `<div><small>Containers</small><strong>${t.units}</strong></div><div class="hl"><small>TEU</small><strong>${t.teu}</strong></div>`;
+    if (m === 'TRUCK') return `<div><small>Trucks</small><strong>${t.units}</strong></div><div class="hl"><small>Distance</small><strong>${t.miles ? t.miles.toLocaleString() + ' mi' : '—'}</strong></div><div><small>Cargo weight</small><strong>${Math.round(t.kg * 2.20462).toLocaleString()} lb</strong></div>`;
     const lbl = { OOG: 'OOG units', BB: 'Pieces', RORO: 'Units' }[m];
     return `<div><small>${lbl}</small><strong>${t.units}</strong></div><div><small>Total weight</small><strong>${t.eqKg.toLocaleString()} kg</strong></div><div class="hl"><small>Total volume</small><strong>${t.eqCbm} CBM</strong></div>${m === 'BB' ? `<div><small>Freight tons (W/M)</small><strong>${t.ft}</strong></div>` : ''}`;
   }
@@ -728,7 +753,7 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
     }
     d.mode = d.mode || 'FCL';
     d.containers = $$('.ctr-row', form).map(rowVals);
-    ['oog', 'bb', 'roro', 'air'].forEach(k => d[k] = $$('.' + k + '-row', form).map(rowVals));
+    ['oog', 'bb', 'roro', 'air', 'truck'].forEach(k => d[k] = $$('.' + k + '-row', form).map(rowVals));
     d.cargo = $$('.cargo-row', form).map(rowVals);
     return d;
   }
@@ -809,6 +834,7 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
     if (m === 'BB') return t.units ? `${t.units} pcs breakbulk · ${t.eqCbm} CBM` : '';
     if (m === 'RORO') return t.units ? `${t.units} RoRo unit${t.units > 1 ? 's' : ''}` : '';
     if (m === 'AIR') return t.units ? `${t.units} pcs · ${t.chg} kg chargeable` : '';
+    if (m === 'TRUCK') return [(d.truck || []).filter(c => c.type).map(c => `${c.qty || 1} x ${c.type}`).join(' + '), t.miles && `${t.miles} mi`].filter(Boolean).join(' · ');
     return '';
   }
   function totals(d) {
@@ -816,13 +842,14 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
     (d.cargo || []).forEach(c => { const g = parseFloat(c.gross) || 0, v = parseFloat(c.vol) || 0; kg += c.wunit === 'LB' ? g * 0.45359237 : g; cbm += c.vunit === 'CFT' ? v * 0.0283168 : v; });
     const m = d.mode || 'FCL', r2 = x => Math.round(x * 100) / 100;
     const teu = (d.containers || []).reduce((s, c) => s + (parseInt(c.qty) || 0) * (/^20/.test(c.type) ? 1 : /^4/.test(c.type) ? 2 : 0), 0);
-    const rows = { FCL: d.containers, OOG: d.oog, BB: d.bb, RORO: d.roro, AIR: d.air }[m] || [];
+    const rows = { FCL: d.containers, OOG: d.oog, BB: d.bb, RORO: d.roro, AIR: d.air, TRUCK: d.truck }[m] || [];
+    const miles = m === 'TRUCK' ? Math.max(0, ...(d.truck || []).map(r => num(r.miles))) : 0;
     const q = r => num(r.qty || r.pcs) || 0;
     const units = rows.reduce((s, r) => s + q(r), 0);
     const eqKg = Math.round(rows.reduce((s, r) => s + q(r) * num(r.wt), 0));
     const eqCbm = r2(rows.reduce((s, r) => s + q(r) * num(r.l) * num(r.w) * num(r.h) / 1e6, 0));
     const airKg = m === 'AIR' ? eqKg : 0, volKg = m === 'AIR' ? Math.round(eqCbm * 1e6 / 6000 * 10) / 10 : 0;
-    return { kg: Math.round(kg), cbm: r2(cbm), teu, units, pcs: units, eqKg, eqCbm, airKg, volKg, chg: Math.ceil(Math.max(airKg || kg, volKg) * 2) / 2, ft: r2(Math.max(eqKg / 1000, eqCbm)) };
+    return { miles, kg: Math.round(kg), cbm: r2(cbm), teu, units, pcs: units, eqKg, eqCbm, airKg, volKg, chg: Math.ceil(Math.max(airKg || kg, volKg) * 2) / 2, ft: r2(Math.max(eqKg / 1000, eqCbm)) };
   }
   function summary(d) {
     const t = totals(d);
@@ -836,24 +863,38 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
   }
   function subject(d, carrierName) {
     const s = summary(d);
-    return `${s.mode === 'AIR' ? 'Air Freight' : s.modeLabel} Booking Request${carrierName ? ' to ' + carrierName : ''} | ${s.from || '—'} → ${s.to || '—'} | ${s.ctrs || 'Containers TBA'}${s.ref ? ' | Ref ' + s.ref : ''}`;
+    if (s.mode === 'TRUCK') return `Load Tender${carrierName ? ' to ' + carrierName : ''} | ${s.from || '—'} → ${s.to || '—'} | ${s.ctrs || 'Truck TBA'}${s.etd ? ' | Pick-up ' + s.etd : ''}${s.ref ? ' | Ref ' + s.ref : ''}`;
+    return `${s.mode === 'AIR' ? 'Air Freight' : s.modeLabel} ${d.dir === 'Import' ? 'Import ' : ''}Booking Request${carrierName ? ' to ' + carrierName : ''} | ${s.from || '—'} → ${s.to || '—'} | ${s.ctrs || 'Containers TBA'}${s.ref ? ' | Ref ' + s.ref : ''}`;
   }
   function buildText(d, carrierName) {
     const L = [], line = (k, v) => { if (v !== undefined && v !== null && String(v).trim() !== '' && v !== false) L.push(`${k}: ${v === true ? 'Yes' : v}`); };
     const head = t => { L.push(''); L.push(`== ${t} ==`); };
-    L.push(`Dear ${carrierName ? carrierName + ' ' : ''}${d.mode === 'AIR' ? 'Cargo Sales / Reservations' : 'Booking'} Team,`, '', `Please confirm the following booking request on behalf of ${BRAND}.`);
-    head('GENERAL'); line('Shipment mode', MODES[d.mode || 'FCL'].label);
+    const TK = d.mode === 'TRUCK';
+    L.push(`Dear ${carrierName ? carrierName + ' ' : ''}${TK ? 'Dispatch' : d.mode === 'AIR' ? 'Cargo Sales / Reservations' : 'Booking'} Team,`, '', TK ? `Please confirm the following load tender on behalf of ${BRAND} (US domestic trucking).` : `Please confirm the following booking request on behalf of ${BRAND}.`);
+    head('GENERAL'); line('Shipment mode', MODES[d.mode || 'FCL'].label + (!TK && d.dir ? ' · ' + d.dir : ''));
     const iata = (d.iata_code || CO.iata || '').trim();
-    if (d.share_iata !== false && iata) line(d.mode === 'AIR' ? 'IATA agent code (booking agent)' : 'MGL IATA no.', iata + (CO.cass && d.mode === 'AIR' ? ` / CASS ${CO.cass}` : ''));
+    if (!TK && d.share_iata !== false && iata) line(d.mode === 'AIR' ? 'IATA agent code (booking agent)' : 'MGL IATA no.', iata + (CO.cass && d.mode === 'AIR' ? ` / CASS ${CO.cass}` : ''));
     if (CO.fmc) line('FMC OTI licence', CO.fmc); if (CO.scac) line('Forwarder SCAC', CO.scac);
     line('Contract number', d.contract); line('Booking office', d.booking_office); line('Carrier booking no. (amendment)', d.carrier_bkg);
-    if (d.nofile) line('Carrier does NOT file — Filer ID/SCAC', d.filer_id || 'Yes');
-    line('Requested no. of B/Ls', d.bl_count); line('Distinct release no. per container', d.distinct_release);
+    if (!TK && d.nofile) line('Carrier does NOT file — Filer ID/SCAC', d.filer_id || 'Yes');
+    if (!TK) { line('Requested no. of B/Ls', d.bl_count); line('Distinct release no. per container', d.distinct_release); }
     head('PARTIES');
     line('Shipper', d.shipper); line('Forwarder', d.forwarder); line('Consignee', d.consignee); line('Notify party', d.notify);
     head('REFERENCES');
     line("Shipper's ref(s)", d.shipper_ref); line("Forwarder's ref(s)", d.fwd_ref); line('PO number(s)', d.po);
     head('ROUTING');
+    if (TK) {
+      line('Service', d.move_type);
+      line('Pick-up location', d.pol); line('Pick-up address', d.receipt); line('Pick-up date', fmtDate(d.dep_date)); line('Pick-up appointment', fmtDate(d.etd));
+      line('Delivery location', d.pod); line('Delivery address', d.delivery); line('Deliver by', fmtDate(d.del_date)); line('Delivery appointment', fmtDate(d.eta));
+      line('Truck / trailer no.', d.vessel); line('Driver name & phone', d.voyage);
+      head('TRUCKS / EQUIPMENT');
+      (d.truck || []).forEach((c, i) => {
+        L.push(`${i + 1}. ${c.qty || 1} x ${c.type || 'TBA'}${c.miles ? ` | ${c.miles} miles` : ''}${c.stops ? ` | Extra stop(s): ${c.stops}` : ''}`);
+        const x = [c.cont && 'Container(s): ' + c.cont, c.liftgate && 'Liftgate', c.tarps && 'Tarps / straps', c.team && 'Team drivers', c.reefer && 'Temperature controlled'].filter(Boolean).join(' | '); if (x) L.push('   ' + x);
+        if (c.notes) L.push('   Instructions: ' + c.notes);
+      });
+    } else {
     line('Move type', d.move_type);
     if (d.pre_on) line('Pre-carriage', [d.pre_mode, d.pre_from, fmtDate(d.pre_date)].filter(Boolean).join(' | '));
     line('Place of receipt', d.receipt); line('Earliest departure', fmtDate(d.dep_date));
@@ -862,9 +903,10 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
     line(A ? 'Airline / Flight no.' : 'Vessel / Voyage', [d.vessel, d.voyage].filter(Boolean).join(' / '));
     line('Place of delivery', d.delivery); line('Latest delivery', fmtDate(d.del_date));
     if (d.on_on) line('On-carriage', [d.on_mode, d.on_to, fmtDate(d.on_date)].filter(Boolean).join(' | '));
+    }
     const m = d.mode || 'FCL', T = totals(d), dims = c => (c.l || c.w || c.h) ? `${c.l || '?'} x ${c.w || '?'} x ${c.h || '?'} cm` : '';
     const J = a => a.filter(Boolean).join(' | ');
-    head({ FCL: 'EQUIPMENT', OOG: 'OUT-OF-GAUGE EQUIPMENT', BB: 'BREAKBULK ITEMS', RORO: 'RORO UNITS', AIR: 'AIR FREIGHT PIECES' }[m]);
+    if (!TK) head({ FCL: 'EQUIPMENT', OOG: 'OUT-OF-GAUGE EQUIPMENT', BB: 'BREAKBULK ITEMS', RORO: 'RORO UNITS', AIR: 'AIR FREIGHT PIECES' }[m]);
     if (m === 'FCL') (d.containers || []).forEach((c, i) => {
       L.push(`${i + 1}. ${c.qty || 1} x ${c.type || 'TBA'}${c.soc ? ' (SOC)' : ''}${c.temp ? ` | Temp ${c.temp}°C` : ''}${c.vent ? ` | Vent ${c.vent}` : ''}${c.humidity ? ` | Humidity ${c.humidity}` : ''}${c.comments ? ` | ${c.comments}` : ''}`);
     });
@@ -891,18 +933,18 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
     }
     head('CARGO');
     (d.cargo || []).forEach((c, i) => {
-      L.push(`${i + 1}. HS ${c.hs || '—'} — ${c.desc || '—'}`);
+      L.push(TK ? `${i + 1}. ${c.desc || '—'}${c.hs ? ' (HS ' + c.hs + ')' : ''}` : `${i + 1}. HS ${c.hs || '—'} — ${c.desc || '—'}`);
       const p = [c.pkgs && `${c.pkgs} ${c.pkgtype || 'pkgs'}`, c.gross && `Gross ${c.gross} ${c.wunit}`, c.net && `Net ${c.net} ${c.wunit}`, c.vol && `${c.vol} ${c.vunit}`].filter(Boolean).join(' | ');
       if (p) L.push('   ' + p);
       if (c.haz) L.push(`   HAZARDOUS: ${c.un || 'UN —'} | IMO class ${c.imo || '—'}${c.pg ? ' | PG ' + c.pg : ''}${c.flash ? ' | Flash point ' + c.flash + '°C' : ''}`);
     });
-    const t = totals(d); L.push(`Total gross weight (excl. tare): ${t.kg.toLocaleString()} KG${t.cbm ? ` | Total volume: ${t.cbm} CBM` : ''}`);
+    const t = totals(d); L.push(TK ? `Total weight: ${Math.round(t.kg * 2.20462).toLocaleString()} LB (${t.kg.toLocaleString()} KG)${t.cbm ? ` | ${t.cbm} CBM` : ''}` : `Total gross weight (excl. tare): ${t.kg.toLocaleString()} KG${t.cbm ? ` | Total volume: ${t.cbm} CBM` : ''}`);
     head('PAYMENT');
     line('Charge type', d.charge_type); line('Payment term', d.pay_term); line('Payer', d.payer); line('Payment location', d.pay_location);
     if (d.comments) { head('COMMENTS'); L.push(d.comments); }
-    L.push('', d.mode === 'AIR' ? 'Kindly confirm space, routing, flight details, rate and acceptance cut-off.' : d.mode === 'FCL' ? 'Kindly confirm space, equipment availability, cut-offs and rate.' : 'Kindly confirm acceptance, stowage, space, cut-offs and rate.', '', 'Best regards,');
+    L.push('', TK ? 'Kindly confirm the truck, driver details, pick-up appointment and rate (rate confirmation).' : d.mode === 'AIR' ? 'Kindly confirm space, routing, flight details, rate and acceptance cut-off.' : d.mode === 'FCL' ? 'Kindly confirm space, equipment availability, cut-offs and rate.' : 'Kindly confirm acceptance, stowage, space, cut-offs and rate.', '', 'Best regards,');
     if (d.contact_name) L.push(d.contact_name);
-    L.push(BRAND); if (d.share_iata !== false && iata) L.push('IATA: ' + iata); if (d.contact_phone) L.push('Tel: ' + d.contact_phone); if (d.contact_email) L.push(d.contact_email);
+    L.push(BRAND); if (!TK && d.share_iata !== false && iata) L.push('IATA: ' + iata); if (d.contact_phone) L.push('Tel: ' + d.contact_phone); if (d.contact_email) L.push(d.contact_email);
     const out = [];
     L.forEach((l, i) => { if (/^== .* ==$/.test(l)) { const nx = L.slice(i + 1).find(x => x.trim() !== ''); if (!nx || /^== .* ==$/.test(nx) || /^Kindly confirm/.test(nx)) { if (out[out.length - 1] === '') out.pop(); return; } } out.push(l); });
     return out.join('\n').replace(/\n{3,}/g, '\n\n');
@@ -980,7 +1022,7 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
   function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
   function printReq(d) {
     const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups to print', 'err'); return; }
-    w.document.write(`<title>${esc(subject(d))}</title><style>body{font:13px/1.5 system-ui,sans-serif;margin:40px;color:#111}h1{font-size:18px;margin:0 0 4px}pre{white-space:pre-wrap;font:12.5px/1.55 ui-monospace,Menlo,monospace}</style><h1>${BRAND} — Booking Request</h1><div>${esc(subject(d))}</div><hr><pre>${esc(buildText(d))}</pre>`);
+    w.document.write(`<title>${esc(subject(d))}</title><style>body{font:13px/1.5 system-ui,sans-serif;margin:40px;color:#111}h1{font-size:18px;margin:0 0 4px}pre{white-space:pre-wrap;font:12.5px/1.55 ui-monospace,Menlo,monospace}</style><h1>${BRAND} — ${d.mode === 'TRUCK' ? 'Load Tender' : 'Booking Request'}</h1><div>${esc(subject(d))}</div><hr><pre>${esc(buildText(d))}</pre>`);
     w.document.close(); w.focus(); w.print();
   }
   function genRef() { const n = new Date(); return `MGL-${String(n.getFullYear()).slice(2)}${String(n.getMonth() + 1).padStart(2, '0')}${String(n.getDate()).padStart(2, '0')}-${Math.floor(100 + Math.random() * 900)}`; }
@@ -1063,6 +1105,9 @@ let BK = LS.get('mgl_bookings', {}), VERS = LS.get('mgl_bk_versions', {}), PENDI
 let CFG = LS.get('mgl_carrier_cfg', null);
 if (!CFG) { CFG = {}; const old = LS.get('mgl_carrier_emails', {}); for (const k in old) CFG[k] = { email: old[k], channel: 'EMAIL' }; LS.set('mgl_carrier_cfg', CFG); }
 let CUSTOM = LS.get('mgl_carriers_custom', []);
+/* Trucking companies kept in the CRM (type TRUCKER) appear automatically as trucking carriers */
+let CRMT = LS.get('mgl_crm_truckers', []);
+const allCustom = () => [...CUSTOM, ...CRMT.filter(t => !CUSTOM.some(c => c.id === t.id))];
 let R = null, view = 'booking', online = null, loading = false, saveT, flushing = false, flushT, sortK = 'ref', sortD = -1, SMTP_OK = null;
 const form = $('#bk');
 const CHANNELS = { EMAIL: 'Email (your mail app)', SERVER: 'Email via MGL server', DCSA: 'Carrier API — DCSA Booking 2.0', INTTRA: 'INTTRA / e2open', PORTAL: 'Carrier web portal', ONERECORD: 'IATA ONE Record (air)', MARKET: 'cargo.one / WebCargo (air)' };
@@ -1126,6 +1171,11 @@ async function syncFromServer(quiet) {
     const j = await api('GET', '/bookings');
     for (const it of j.items || []) { if (PENDING.has(it.ref)) continue; BK[it.ref] = it.record; VERS[it.ref] = it.version; }
     try { const c = await api('GET', '/carriers'); if (c.items?.length) { c.items.forEach(x => { CFG[x.id] = { ...cfg(x.id), email: x.email || '', channel: x.channel || 'EMAIL', account: x.account_code || '', contract: x.contract_no || '', portal: x.portal_url || '' }; }); CUSTOM = c.items.filter(x => x.custom).map(x => ({ id: x.id, name: x.name, full: x.full_name, modes: x.modes })); LS.set('mgl_carrier_cfg', CFG); LS.set('mgl_carriers_custom', CUSTOM); } } catch (e) {}
+    try { const o = await api('GET', '/crm/orgs'); CRMT = (o.items || []).map(x => x.record || {}).filter(r => (r.types || []).includes('TRUCKER') && !/inactive|blocked/i.test(r.status || ''))
+        .map(r => { const pc = (r.contacts || []).find(c => c.primary) || (r.contacts || [])[0] || {}, id = 'crm-' + String(r.code || r.id).toLowerCase().replace(/[^a-z0-9-]/g, '');
+          if (!cfg(id).email && (pc.email || r.email)) CFG[id] = { ...cfg(id), email: pc.email || r.email };
+          return { id, name: r.name, full: [r.city, r.state].filter(Boolean).join(', ') + ' · from CRM', modes: ['TRUCK'] }; }).slice(0, 200);
+      LS.set('mgl_crm_truckers', CRMT); LS.set('mgl_carrier_cfg', CFG); } catch (e) {}
     online = true; persist(); refreshLists(); setStatus();
     if (!quiet) toast(`Loaded ${(j.items || []).length} booking(s) from PostgreSQL`, 'ok');
     return true;
@@ -1149,7 +1199,7 @@ async function newRef(mode) {
 /* ======================= records ======================= */
 function blankForm(ref) {
   return { mode: 'FCL', carriers: [], forwarder: 'MIAMI GLOBAL LINES', notify_me: true, share_iata: true, iata_code: S.company.iata || '', move_type: 'Port to Port (CY/CY)',
-    contact_name: S.contact.name || S.storage.user || '', contact_email: S.contact.email || '', contact_phone: S.contact.phone || '', fwd_ref: ref, containers: [{}], oog: [{}], bb: [{}], roro: [{}], air: [{}], cargo: [{}] };
+    contact_name: S.contact.name || S.storage.user || '', contact_email: S.contact.email || '', contact_phone: S.contact.phone || '', fwd_ref: ref, dir: 'Export', containers: [{}], oog: [{}], bb: [{}], roro: [{}], air: [{}], truck: [{}], cargo: [{}] };
 }
 const newRecord = (ref, f, source, quoteNo) => ({ ref, created: today(), updated: new Date().toISOString(), source: source || 'manual', quoteNo: quoteNo || '', form: f || blankForm(ref), req: {} });
 function bStatus(rec) {
@@ -1164,7 +1214,7 @@ function bStatus(rec) {
 const confirmedOf = rec => { const id = (rec.form?.carriers || []).find(i => rec.req?.[i]?.status === 'Confirmed'); return id ? { id, ...rec.req[id] } : null; };
 function summaryFor(rec) {
   const d = rec.form || {}, t = MGL.totals(d), c = confirmedOf(rec);
-  return { status: bStatus(rec), mode: d.mode, pol: d.pol || '', pod: d.pod || '', receipt: d.receipt || '', delivery: d.delivery || '', shipper: firstLine(d.shipper), consignee: firstLine(d.consignee),
+  return { status: bStatus(rec), mode: d.mode, dir: d.mode === 'TRUCK' ? 'Domestic' : d.dir || 'Export', pol: d.pol || '', pod: d.pod || '', receipt: d.receipt || '', delivery: d.delivery || '', shipper: firstLine(d.shipper), consignee: firstLine(d.consignee),
     etd: c?.etd || d.etd || '', dep_date: d.dep_date || '', teu: t.teu || 0, units: t.units || 0, gross_kg: t.kg || 0, commodity: (d.cargo || []).map(x => x.desc).filter(Boolean).join('; ').slice(0, 300),
     iata: d.share_iata !== false ? (d.iata_code || '') : '', confirmed_carrier: c ? cName(c.id) : '', carrier_booking_no: c?.bkg_no || '', quote_no: rec.quoteNo || '',
     requests: (d.carriers || []).map(id => ({ carrierId: id, carrierName: cName(id), channel: rec.req?.[id]?.channel || cfg(id).channel || 'EMAIL', ...(rec.req?.[id] || {}), status: rec.req?.[id]?.status || 'Not sent' })) };
@@ -1197,10 +1247,10 @@ function renderSummary(d = R.form) {
   const s = MGL.summary(d), st = bStatus(R), c = confirmedOf(R);
   $('#refv').textContent = R.ref;
   $('#s-from').textContent = s.from || 'Origin'; $('#s-to').textContent = s.to || 'Destination';
-  $('#sum-mode').textContent = `${s.modeLabel} · ${R.ref}${R.quoteNo ? ' · from ' + R.quoteNo : ''}`;
+  $('#sum-mode').textContent = `${s.modeLabel}${s.mode !== 'TRUCK' && d.dir === 'Import' ? ' · Import' : ''} · ${R.ref}${R.quoteNo ? ' · from ' + R.quoteNo : ''}`;
   const row = (k, v) => v ? `<div class="sr"><span>${k}</span><strong>${esc(v)}</strong></div>` : '';
   const pc = st === 'Confirmed' ? 'ok' : ['Declined', 'Cancelled', 'Rolled'].includes(st) ? 'bad' : st === 'Awaiting carrier' ? 'blue' : '';
-  $('#s-rows').innerHTML = `<div class="sr"><span>Status</span><strong><span class="pill ${pc}">${st}</span></strong></div>` + row(s.mode === 'AIR' ? 'Airline / flight' : 'Vessel / voyage', s.vessel) + row(s.mode === 'AIR' ? 'Flight date' : 'ETD', s.etd) + row('Equipment', s.ctrs) + row('Cargo weight', s.kg ? s.kg.toLocaleString() + ' kg' : '') + row('MGL IATA no.', d.share_iata !== false ? d.iata_code : '') + (c ? row('Confirmed by', `${cName(c.id)} ${c.bkg_no || ''}`) : '');
+  $('#s-rows').innerHTML = `<div class="sr"><span>Status</span><strong><span class="pill ${pc}">${st}</span></strong></div>` + row(s.mode === 'TRUCK' ? 'Truck / driver' : s.mode === 'AIR' ? 'Airline / flight' : 'Vessel / voyage', s.vessel) + row(s.mode === 'TRUCK' ? 'Pick-up' : s.mode === 'AIR' ? 'Flight date' : 'ETD', s.etd) + row('Equipment', s.ctrs) + row('Cargo weight', s.kg ? s.kg.toLocaleString() + ' kg' : '') + row('MGL IATA no.', d.share_iata !== false && s.mode !== 'TRUCK' ? d.iata_code : '') + (c ? row('Confirmed by', `${cName(c.id)} ${c.bkg_no || ''}`) : '');
   $('#chips').innerHTML = s.carriers.length ? (d.carriers || []).map(id => { const st2 = R.req[id]?.status || 'Not sent'; return `<span class="chip st-${st2.replace(' ', '')}" title="${esc(st2)}">${esc(cName(id))}</span>`; }).join('') : '<span class="muted">None selected</span>';
   const secs = $$('#bk .card'); let tot = 0;
   secs.forEach(sec => { const p = MGL.sectionProgress(sec); tot += p; const i = $(`.secnav [data-sec="${sec.id}"] i`); if (i) i.className = p >= 1 ? 'full' : p > 0 ? 'half' : ''; });
@@ -1284,7 +1334,7 @@ async function sendOne(id, how, btn) {
   const d = R.form, row = btn?.closest('.ob-row'), to = emails(row ? $('.ob-email', row).value : cfg(id).email);
   const ch = cfg(id).channel || 'EMAIL';
   if (how === 'copy') return MGL.copy(MGL.subject(d, cName(id)) + '\n\n' + MGL.buildText(d, cName(id)));
-  if (how === 'payload') { const p = buildDCSA(d, id); modal(`${cName(id)} — ${CHANNELS[ch] || ch} payload`, `<p class="note">${['BB', 'RORO', 'AIR'].includes(d.mode) ? '<b>Note:</b> DCSA Booking covers container (FCL/OOG) bookings. For this mode the carrier API will need a carrier-specific format; email is used meanwhile. ' : ''}This is the message the MGL server will send to the carrier API (DCSA Booking 2.0 structure). Fields prefixed <code>_mgl</code> are internal and removed by the server.</p><pre class="code">${esc(JSON.stringify(p, null, 2))}</pre>`, `<button class="btn" data-act="copy-json">Copy JSON</button>`); $('#modal')._json = JSON.stringify(p, null, 2); return; }
+  if (how === 'payload') { const p = buildDCSA(d, id); modal(`${cName(id)} — ${CHANNELS[ch] || ch} payload`, `<p class="note">${['BB', 'RORO', 'AIR', 'TRUCK'].includes(d.mode) ? '<b>Note:</b> DCSA Booking covers container (FCL/OOG) bookings. For this mode the carrier API will need a carrier-specific format; email is used meanwhile. ' : ''}This is the message the MGL server will send to the carrier API (DCSA Booking 2.0 structure). Fields prefixed <code>_mgl</code> are internal and removed by the server.</p><pre class="code">${esc(JSON.stringify(p, null, 2))}</pre>`, `<button class="btn" data-act="copy-json">Copy JSON</button>`); $('#modal')._json = JSON.stringify(p, null, 2); return; }
   if (how === 'portal') { MGL.copy(MGL.subject(d, cName(id)) + '\n\n' + MGL.buildText(d, cName(id))); if (cfg(id).portal) window.open(cfg(id).portal, '_blank', 'noopener'); else toast('Add the portal URL in Carrier connections', 'err'); markSent(id, 'PORTAL'); return; }
   if (how === 'email') { if (!to.length) { toast(`Add ${cName(id)}'s booking desk email`, 'err'); row && $('.ob-email', row).focus(); return; } location.href = mailto(to.join(','), d, cName(id)); markSent(id, 'EMAIL'); }
   if (how === 'server') {
@@ -1315,18 +1365,30 @@ function checkBooking() {
   const iata = (d.iata_code || '').trim();
   if (d.mode === 'AIR' && !iata) add('e', 'Air booking: MGL IATA agent code is missing — airlines need it on the booking', '[name="iata_code"]');
   else if (d.mode === 'AIR' && d.share_iata === false) add('w', 'Air booking: IATA no. is not shared — airlines expect the agent code', '[name="share_iata"]');
-  else if (!iata && !S.company.iata) add('w', 'MGL IATA no. not set — add it once in Settings', 'settings');
+  else if (!iata && !S.company.iata && d.mode !== 'TRUCK') add('w', 'MGL IATA no. not set — add it once in Settings', 'settings');
   const cargo = d.cargo || [];
   cargo.forEach((c, i) => { if (!c.haz && KW_DG.test(c.desc || '')) add('w', `Commodity ${i + 1} "${c.desc}" may be dangerous goods — confirm with shipper (MSDS)`, null); if (c.haz) add('i', `DG line ${i + 1}: send the DG declaration / MSDS to the carrier — most lines will not confirm without it`, null); });
   if (d.mode === 'FCL') (d.containers || []).forEach((c, i) => { if (/Reefer/.test(c.type || '') && !c.temp) add('e', `Reefer container line ${i + 1}: set temperature missing`, null); });
   if (d.mode === 'OOG') (d.oog || []).forEach((c, i) => { if (!(c.oh || c.ow || c.ol)) add('w', `OOG line ${i + 1}: no over-dimensions given — carriers price and stow on them`, null); if (!c.docs) add('w', `OOG line ${i + 1}: drawings / photos usually required`, null); });
   if (d.mode === 'AIR' && !d.air_known) add('w', 'Air: shipper not marked known / screened — unknown cargo must be screened (TSA) before tender', '[name="air_known"]');
-  const usExp = US_RE.test(d.pol || d.receipt || ''), usImp = US_RE.test(d.pod || d.delivery || '');
+  const TK = d.mode === 'TRUCK', imp = !TK && d.dir === 'Import';
+  const usExp = !TK && !imp && US_RE.test(d.pol || d.receipt || ''), usImp = !TK && (imp ? true : !US_RE.test(d.pol || d.receipt || '') && US_RE.test(d.pod || d.delivery || ''));
+  if (!TK && !imp && usImp) add('w', 'Destination is a US port — should this booking be marked Import?', '[name="dir"]');
+  if (TK) {
+    const tr = (d.truck || []).filter(x => x.type);
+    if (!tr.length) add('e', 'Trucking: choose at least one truck / trailer type', null);
+    if (/^Dray/i.test(d.move_type || '') && !tr.some(x => (x.cont || '').trim())) add('w', 'Drayage: container number(s) missing — the trucker needs them to pull the box', null);
+    if (/^Dray/i.test(d.move_type || '') && !tr.some(x => /Container/.test(x.type))) add('w', 'Drayage service but no container-on-chassis equipment selected', null);
+    if (!tr.some(x => num(x.miles))) add('i', 'Distance (miles) not entered — truckers price per mile', null);
+    if (cargo.some(c => c.haz)) add('w', 'Hazmat load: trucker needs a hazmat endorsement and placards; send the shipping papers with the tender', null);
+    if (!d.etd && !d.dep_date) add('w', 'No pick-up date or appointment', '[name="dep_date"]');
+    const lb = MGL.totals(d).kg * 2.20462; if (lb > 45000 && !tr.some(x => /Flatbed|Step|RGN|Hot/.test(x.type))) add('w', `${Math.round(lb).toLocaleString()} lb is above the usual 45,000 lb legal dry-van payload — check overweight permits`, null);
+  }
   if (usExp && d.mode !== 'AIR') add('i', 'US export: file AES/EEI and give the ITN to the carrier before cargo cut-off (Schedule B value over $2,500 or licensable cargo)', null);
   if (usExp && d.mode === 'RORO') add('w', 'US RoRo export: CBP title validation needs original titles 72 hours before loading', null);
   if (usImp && d.mode !== 'AIR') add('w', `US import: ISF (10+2) must be filed 24 h before loading at origin${d.nofile ? ' — you marked self-filing' : ''}`, null);
-  const dep = d.dep_date || d.etd; if (dep) { const days = Math.round((new Date(dep) - new Date(today())) / 864e5); if (days < 0) add('e', 'Departure date is in the past', '[name="dep_date"]'); else if (days <= 3) add('w', `Departure in ${days} day(s) — likely past doc / VGM cut-off; call the carrier`, '[name="dep_date"]'); }
-  if (!d.consignee) add('w', 'Consignee not entered', '[name="consignee"]');
+  const dep = d.dep_date || d.etd; if (dep) { const days = Math.round((new Date(dep) - new Date(today())) / 864e5); if (days < 0) add('e', TK ? 'Pick-up date is in the past' : 'Departure date is in the past', '[name="dep_date"]'); else if (days <= 3 && !TK) add('w', `Departure in ${days} day(s) — likely past doc / VGM cut-off; call the carrier`, '[name="dep_date"]'); }
+  if (!d.consignee) add('w', TK ? 'Consignee (receiver at delivery) not entered' : 'Consignee not entered', '[name="consignee"]');
   if (!d.pay_term) add('w', 'Payment term (prepaid / collect) not set', '[name="pay_term"]');
   if (['FCL', 'OOG'].includes(d.mode)) add('i', 'Reminder: VGM must reach the carrier before the VGM cut-off (SOLAS)', null);
   if (!I.some(x => x.lv === 'e')) add('i', I.some(x => x.lv === 'w') ? 'No blocking errors — review the warnings, then Review & send.' : 'All checks passed — ready to send.');
@@ -1348,9 +1410,11 @@ function parseBooking(txt) {
     if (/hc|hq|highcube/.test(k)) type = sz === '45' ? "45' High Cube (45HC)" : "40' High Cube (40HC)"; if (/rf|reefer|rh/.test(k)) type = sz === '20' ? "20' Reefer (20RF)" : "40' Reefer HC (40RH)";
     if (/ot|opentop/.test(k)) type = sz === '20' ? "20' Open Top (20OT)" : "40' Open Top (40OT)"; if (/fr|flatrack/.test(k)) type = sz === '20' ? "20' Flat Rack (20FR)" : "40' Flat Rack (40FR)"; eqs.push({ qty: m[1], type }); }
   let mode = null;
-  if (/\b(air ?freight|by air|airport|awb|air shipment)\b/.test(lo)) mode = 'AIR'; else if (/\b(ro-?ro|vehicles?|cars?|suv|vin|excavator)\b/.test(lo) && !eqs.length) mode = 'RORO';
+  if (/\b(ftl|ltl|truck ?load|dry van|53 ?(?:'|ft)|flatbed|step ?deck|box truck|hot ?shot|drayage|lowboy)\b/.test(lo) && !/\b(vessel|ocean|port of loading|awb)\b/.test(lo)) mode = 'TRUCK';
+  else if (/\b(air ?freight|by air|airport|awb|air shipment)\b/.test(lo)) mode = 'AIR'; else if (/\b(ro-?ro|vehicles?|cars?|suv|vin|excavator)\b/.test(lo) && !eqs.length) mode = 'RORO';
   else if (/\b(break ?bulk|project cargo|heavy lift)\b/.test(lo)) mode = 'BB'; else if (eqs.some(e => /OT|FR/.test(e.type)) || /\b(oog|out of gauge|over ?height|over ?width)\b/.test(lo)) mode = 'OOG'; else if (eqs.length) mode = 'FCL';
   if (mode) F.mode = mode;
+  if (mode !== 'TRUCK' && /\b(import|inbound|arriving|into the us)\b/.test(lo)) F.dir = 'Import';
   if (eqs.length) { if (mode === 'OOG') F.oog = eqs.map(e => ({ qty: e.qty, type: e.type.replace("20' Dry (20GP)", "20' Flat Rack (20FR)") })); else F.containers = eqs; }
   const place = "([A-Za-z][A-Za-z .,'()/-]{1,40}?)";
   const ft = t.match(new RegExp(`\\bfrom\\s+${place}\\s+(?:to|-+>|→)\\s+${place}(?=\\s*(?:[\\n.;!?]|,\\s|\\bby\\b|\\bvia\\b|\\bon\\b|\\bfor\\b|\\bwith\\b|\\bready\\b|$))`, 'i'));
@@ -1528,7 +1592,7 @@ document.addEventListener('change', e => {
   if (el.classList.contains('ob-ch')) { const id = el.closest('[data-cid]').dataset.cid; cfg(id).channel = el.value; saveCarriers(); openSend(); }
   if (el.id === 'cmode') renderCarriersView();
   if (el.id === 'openref' && el.value.trim()) { const v = el.value.trim().toUpperCase(); const hit = BK[v] ? v : Object.values(BK).find(r => r.ref.includes(v) || `${r.form.shipper} ${r.form.pol} ${r.form.pod}`.toUpperCase().includes(v))?.ref; if (hit) { loadRec(hit); show('booking'); } else toast('No booking matches "' + el.value + '"', 'err'); el.value = ''; }
-  if (el.id === 'imp' && el.files[0]) { const fr = new FileReader(); fr.onload = () => { try { const d = JSON.parse(fr.result); let n = 0; for (const k in (d.bookings || {})) { BK[k] = d.bookings[k]; if (apiOn()) PENDING.add(k); n++; } if (d.carrierCfg) CFG = d.carrierCfg; if (d.custom) { CUSTOM = d.custom; MGL.setCustomCarriers(CUSTOM); } saveCarriers(); persist(); flush(true); renderRegister(); toast(`Restored ${n} booking(s)`, 'ok'); } catch (x) { toast('Not a valid MGL booking backup', 'err'); } }; fr.readAsText(el.files[0]); el.value = ''; }
+  if (el.id === 'imp' && el.files[0]) { const fr = new FileReader(); fr.onload = () => { try { const d = JSON.parse(fr.result); let n = 0; for (const k in (d.bookings || {})) { BK[k] = d.bookings[k]; if (apiOn()) PENDING.add(k); n++; } if (d.carrierCfg) CFG = d.carrierCfg; if (d.custom) { CUSTOM = d.custom; MGL.setCustomCarriers(allCustom()); } saveCarriers(); persist(); flush(true); renderRegister(); toast(`Restored ${n} booking(s)`, 'ok'); } catch (x) { toast('Not a valid MGL booking backup', 'err'); } }; fr.readAsText(el.files[0]); el.value = ''; }
 });
 document.addEventListener('click', async e => {
   const nav = e.target.closest('[data-nav]'); if (nav) { e.preventDefault(); show(nav.dataset.nav); return; }
@@ -1574,11 +1638,11 @@ document.addEventListener('click', async e => {
     case 'c-add': { const name = $('#nc-name').value.trim(); if (!name) { toast('Enter the carrier name', 'err'); break; } const modes = $$('[data-ncm]:checked').map(x => x.value); if (!modes.length) { toast('Tick at least one mode', 'err'); break; }
       const id = 'x-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24); if (CT.some(c => c.id === id)) { toast('Carrier already exists', 'err'); break; }
       CUSTOM.push({ id, name, full: $('#nc-full').value.trim() || name, modes }); CFG[id] = { email: $('#nc-email').value.trim(), channel: $('#nc-ch').value };
-      MGL.setCustomCarriers(CUSTOM); saveCarriers(); loading = true; MGL.rerenderCarriers(); MGL.fill(R.form); loading = false; renderCarriersView(); ['nc-name', 'nc-full', 'nc-email'].forEach(i => $('#' + i).value = ''); if (apiOn()) pushCarriers().catch(() => {}); toast(`${name} added`, 'ok'); break; }
-    case 'c-del': { const id = b.closest('[data-cid]').dataset.cid; CUSTOM = CUSTOM.filter(c => c.id !== id); MGL.setCustomCarriers(CUSTOM); saveCarriers(); loading = true; MGL.rerenderCarriers(); MGL.fill(R.form); loading = false; renderCarriersView(); if (apiOn()) pushCarriers().catch(() => {}); break; }
+      MGL.setCustomCarriers(allCustom()); saveCarriers(); loading = true; MGL.rerenderCarriers(); MGL.fill(R.form); loading = false; renderCarriersView(); ['nc-name', 'nc-full', 'nc-email'].forEach(i => $('#' + i).value = ''); if (apiOn()) pushCarriers().catch(() => {}); toast(`${name} added`, 'ok'); break; }
+    case 'c-del': { const id = b.closest('[data-cid]').dataset.cid; CUSTOM = CUSTOM.filter(c => c.id !== id); MGL.setCustomCarriers(allCustom()); saveCarriers(); loading = true; MGL.rerenderCarriers(); MGL.fill(R.form); loading = false; renderCarriersView(); if (apiOn()) pushCarriers().catch(() => {}); break; }
     case 'c-push': try { await pushCarriers(); toast('Carrier connections saved to server', 'ok'); } catch (x) { toast('Failed: ' + x.message, 'err'); } break;
     case 'st-test': if (!apiOn()) { toast('Choose PostgreSQL server and enter the API URL first', 'err'); break; } try { const h = await api('GET', '/health'); online = true; setStatus(); toast(`Connected ✓ — ${h.jobs} job(s)${h.smtp ? ' · email server ready' : ''}`, 'ok'); } catch (x) { online = false; setStatus(); toast('Connection failed: ' + x.message, 'err'); } break;
-    case 'st-sync': if (await syncFromServer()) { if (R && BK[R.ref]) loadRec(R.ref); MGL.setCustomCarriers(CUSTOM); MGL.rerenderCarriers(); } break;
+    case 'st-sync': if (await syncFromServer()) { if (R && BK[R.ref]) loadRec(R.ref); MGL.setCustomCarriers(allCustom()); MGL.rerenderCarriers(); } break;
     case 'st-upload': { if (!apiOn()) { toast('Switch to PostgreSQL server first', 'err'); break; } Object.keys(BK).forEach(r => PENDING.add(r)); await flush(true); try { await pushCarriers(); } catch (x) {} toast(PENDING.size ? `${PENDING.size} not uploaded — server offline?` : 'Bookings and carriers uploaded', PENDING.size ? 'err' : 'ok'); break; }
     case 'ai-test': if (!aiOn()) { toast('Use the PostgreSQL server or a custom AI endpoint', 'err'); break; } try { const j = await aiCall('ping', {}); toast(j.configured === false ? 'Server reachable, AI key not set on server' : 'AI assistant connected ✓', j.configured === false ? 'err' : 'ok'); } catch (x) { toast('AI: ' + x.message, 'err'); } break;
   }
@@ -1598,13 +1662,13 @@ $('#reg-ask').addEventListener('submit', async e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
 /* ======================= boot ======================= */
-MGL.setCompany(S.company); MGL.setCustomCarriers(CUSTOM);
+MGL.setCompany(S.company); MGL.setCustomCarriers(allCustom());
 MGL.init(form, { noDraft: true, onSubmit: openSend, genRef: () => { form.elements.fwd_ref.value = R.ref; MGL.fire(); }, onReset: () => { MGL.toast('Use "+ New booking" to start a new MGL Ref', ''); },
   onChange: d => { if (loading || !R) return; R.form = d; renderSummary(d); renderResponses(); save(); } });
 const io = new IntersectionObserver(es => es.forEach(x => { if (x.isIntersecting) $$('.secnav a').forEach(a => a.classList.toggle('act', a.dataset.sec === x.target.id)); }), { rootMargin: '-40% 0px -55% 0px' });
 $$('#bk .card').forEach(c => io.observe(c));
 (async function boot() {
-  if (apiOn()) { await syncFromServer(true); MGL.setCustomCarriers(CUSTOM); MGL.rerenderCarriers(); }
+  if (apiOn()) { await syncFromServer(true); MGL.setCustomCarriers(allCustom()); MGL.rerenderCarriers(); }
   const hand = LS.get('mgl_draft', null);           // hand-off from the Freight Quotation module
   if (hand && hand.fwd_ref && !BK[hand.fwd_ref]) { LS.del('mgl_draft'); const qno = (hand.comments || '').match(/quotation\s+([A-Z0-9-]+-Q\d+)/i)?.[1] || ''; if (await newBooking(hand, 'quote', qno)) return finish(); }
   else if (hand && hand.fwd_ref && BK[hand.fwd_ref]) LS.del('mgl_draft');

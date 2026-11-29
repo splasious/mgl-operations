@@ -28,7 +28,7 @@ secs = [('s-mode', 'Mode, carriers &amp; IATA', MODE + '<div style="height:22px"
         ('s-route', 'Transport', TRANSPORT), ('s-equip', '<span data-mode-label>FCL Container</span> — equipment', CONTAINERS), ('s-cargo', 'Cargo', CARGO),
         ('s-pay', 'Payment', PAYMENT), ('s-notes', 'Comments &amp; notifications', COMMENTS), ('s-tpl', 'Templates', TEMPLATES)]
 cards = ''.join(f'<section class="card" id="{k}"><h2><span class="num">{i+1}</span>{t}</h2>{c}</section>' for i, (k, t, c) in enumerate(secs))
-secnav = ''.join(f'<a href="#{k}" data-sec="{k}"><i></i>{re.sub("<[^>]+>", "", t).replace("&amp;", "&")}</a>' for k, t, c in secs) + '<a href="#s-resp" data-sec="s-resp"><i></i>Carrier responses</a>'
+secnav = ''.join(f'<a href="#{k}" data-sec="{k}"><i></i>{"<span data-mode-label>FCL Container</span> — equipment" if k == "s-equip" else re.sub("<[^>]+>", "", t).replace("&amp;", "&")}</a>' for k, t, c in secs) + '<a href="#s-resp" data-sec="s-resp"><i></i>Carrier responses</a>'
 
 view_booking = f'''
 <section class="view" data-view="booking">
@@ -44,7 +44,7 @@ view_register = '''
 <section class="view" data-view="register" hidden>
 <div class="vh"><div><h1>Booking Register &amp; insights</h1><p>All booking requests by MGL Ref, carrier performance and AI-assisted analysis.</p></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="exp-csv">Export register (CSV)</button><button class="btn" data-act="exp-score">Export scorecard (CSV)</button><button class="btn" data-act="exp-json">Backup (.json)</button><label class="btn">Restore<input type="file" accept=".json" id="imp" hidden></label></div></div>
-<div class="tbar card" style="padding:12px 14px;margin:0"><input class="tin" id="rq" placeholder="Search ref, lane, shipper, carrier, booking no…" style="max-width:300px"><select class="tin" id="rmode" style="max-width:150px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option></select><select class="tin" id="rst" style="max-width:200px"><option value="">All statuses</option><option>Draft</option><option>Awaiting carrier</option><option value="stale">Waiting too long</option><option>Confirmed</option><option>Rolled</option><option>Declined</option><option>Cancelled</option></select><input class="tin" type="date" id="rfrom" style="max-width:150px" aria-label="From"><input class="tin" type="date" id="rto" style="max-width:150px" aria-label="To"><span class="sp"></span><span class="hint" id="rcount"></span></div>
+<div class="tbar card" style="padding:12px 14px;margin:0"><input class="tin" id="rq" placeholder="Search ref, lane, shipper, carrier, booking no…" style="max-width:300px"><select class="tin" id="rmode" style="max-width:150px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option><option value="TRUCK">Trucking</option></select><select class="tin" id="rst" style="max-width:200px"><option value="">All statuses</option><option>Draft</option><option>Awaiting carrier</option><option value="stale">Waiting too long</option><option>Confirmed</option><option>Rolled</option><option>Declined</option><option>Cancelled</option></select><input class="tin" type="date" id="rfrom" style="max-width:150px" aria-label="From"><input class="tin" type="date" id="rto" style="max-width:150px" aria-label="To"><span class="sp"></span><span class="hint" id="rcount"></span></div>
 <div class="kpis" id="kpis"></div>
 <section class="card ai-rep"><h2><span class="num spark">✦</span>AI insights <span class="r"><span class="pill aimode">Built-in</span></span></h2>
 <ul class="ins" id="insights"></ul>
@@ -63,12 +63,12 @@ view_carriers = f'''
 <div class="g g3" style="margin:0"><div class="note" style="margin:0"><b>Today:</b> email from your mail app, or straight from the MGL server (SMTP) with every send logged against the MGL Ref.</div>
 <div class="note" style="margin:0"><b>Carrier API (ready):</b> bookings are converted to the <b>DCSA Booking 2.0</b> standard — the format DCSA member lines (e.g. Maersk, MSC, CMA CGM, Hapag-Lloyd, ONE, Evergreen, HMM, Yang Ming, ZIM) are adopting. The server sends it once that carrier's API URL and key are set in its <code>.env</code>.</div>
 <div class="note" style="margin:0"><b>Planned:</b> INTTRA / e2open, IATA ONE Record and air marketplaces (cargo.one, WebCargo). Choose the channel now — sending falls back to email until the adapter is switched on.</div></div></section>
-<section class="card"><h2><span class="num">1</span>Carriers <span class="r"><select class="tin" id="cmode" style="width:170px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option></select></span></h2>
+<section class="card"><h2><span class="num">1</span>Carriers <span class="r"><select class="tin" id="cmode" style="width:170px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option><option value="TRUCK">Trucking</option></select></span></h2>
 <div class="tw" style="max-height:560px;overflow:auto"><table class="rp cfgt"><thead><tr><th>Carrier</th><th>Booking desk email(s)</th><th>Channel</th><th>Account code</th><th>Contract / NAC</th><th>Portal URL</th><th></th></tr></thead><tbody id="cbody"></tbody></table></div></section>
 <section class="card"><h2><span class="num">＋</span>Add a shipping line / airline</h2><div class="g g4">
 <label class="f"><span>Name<b>*</b></span><input id="nc-name" placeholder="e.g. Tropical Shipping"></label><label class="f"><span>Full name</span><input id="nc-full" placeholder="Tropical Shipping & Construction Co."></label>
 <label class="f"><span>Booking desk email</span><input id="nc-email" placeholder="bookings@…"></label><label class="f"><span>Channel</span><select id="nc-ch">{ch_opts}</select></label></div>
-<div class="tbar" style="margin:8px 0 0"><span class="f-label">Modes:</span>{''.join(f'<label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="{k}" {"checked" if k == "FCL" else ""}><span>{t}</span></label>' for k, t in [('FCL', 'FCL'), ('OOG', 'OOG'), ('BB', 'Breakbulk'), ('RORO', 'RoRo'), ('AIR', 'Air')])}<span class="sp"></span><button class="btn btn-p" data-act="c-add">Add carrier</button></div></section>
+<div class="tbar" style="margin:8px 0 0"><span class="f-label">Modes:</span>{''.join(f'<label class="chk" style="min-height:0"><input type="checkbox" data-ncm value="{k}" {"checked" if k == "FCL" else ""}><span>{t}</span></label>' for k, t in [('FCL', 'FCL'), ('OOG', 'OOG'), ('BB', 'Breakbulk'), ('RORO', 'RoRo'), ('AIR', 'Air'), ('TRUCK', 'Trucking')])}<span class="sp"></span><button class="btn btn-p" data-act="c-add">Add carrier</button></div></section>
 </section>'''
 
 view_settings = f'''
@@ -99,7 +99,7 @@ aside = '''<aside class="aside">
 </aside>'''
 
 EXTRA = '''
-.modes{grid-template-columns:repeat(5,minmax(0,1fr))}@media(max-width:1000px){.modes{grid-template-columns:repeat(3,1fr)}}
+.modes{grid-template-columns:repeat(6,minmax(0,1fr))}@media(max-width:1000px){.modes{grid-template-columns:repeat(3,1fr)}}
 .mode svg{color:inherit}.mode .mtext strong{font-size:13px}
 .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .main{gap:16px}.view>.main{display:flex;flex-direction:column}

@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS mgl.booking (
   updated_at          timestamptz NOT NULL DEFAULT now(),
   updated_by          text
 );
+ALTER TABLE mgl.booking ADD COLUMN IF NOT EXISTS direction text NOT NULL DEFAULT 'EXPORT' CHECK (direction IN ('EXPORT','IMPORT','DOMESTIC'));
 CREATE INDEX IF NOT EXISTS booking_status_idx ON mgl.booking (status);
 CREATE INDEX IF NOT EXISTS booking_lane_idx   ON mgl.booking (mode, lower(pol), lower(pod));
 
@@ -99,7 +100,7 @@ SELECT b.mgl_ref, b.status, b.mode, b.quote_no, b.pol, b.pod, b.place_of_receipt
        (SELECT count(*) FROM mgl.booking_request r WHERE r.booking_id = b.id)                       AS carriers_asked,
        (SELECT count(*) FROM mgl.booking_request r WHERE r.booking_id = b.id AND r.status <> 'Not sent') AS carriers_sent,
        (SELECT min(sent_at) FROM mgl.booking_request r WHERE r.booking_id = b.id)                  AS first_sent_at,
-       b.created_at, b.created_by, b.updated_at
+       b.created_at, b.created_by, b.updated_at, b.direction
 FROM mgl.booking b;
 
 CREATE OR REPLACE VIEW mgl.v_carrier_scorecard AS

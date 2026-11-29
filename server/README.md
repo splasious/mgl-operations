@@ -375,3 +375,11 @@ AI tasks on `/api/ai`: `inv_review`, `inv_reminder` (friendly, firm or final ton
 ## 14. Backups
 
 Run `pg_dump -Fc mgl > mgl_$(date +%F).dump` nightly. The page's **Backup (.json)** button is a convenience, not a replacement.
+
+## Trucking (USA) and Import
+
+- **Freight Quotation** has a seventh mode, **Trucking (USA)**, for local US moves: FTL, LTL, drayage (port / rail container), flatbed / heavy haul and expedited. It uses pick-up / delivery locations, distance in miles (`Per mile` basis), truck / trailer equipment, line haul, fuel surcharge and accessorials (detention, liftgate, lumper, chassis, pier pass, TONU…).
+- Every international quote has a **Direction**: Export (from the USA) or Import (into the USA). Import loads its own standard charges (ISF 10+2, customs clearance, customs bond, import handling, delivery) and the quote check warns about ISF, bond, PGA filings and export-only lines. Trucking is stored as Domestic.
+- The database stores `direction` (EXPORT / IMPORT / DOMESTIC) on `mgl.job`, `mgl.quotation` and `mgl.booking`, plus `distance_miles` on `mgl.quotation`; the register, booking and job-360 views expose it.
+- **Booking** sends a **load tender** to trucking companies for Trucking jobs (built-in truckers plus every active TRUCKER in the CRM), and carries Direction for ocean / air bookings.
+- **Dock Receipt** lists export bookings only; **Documentation** hides trucking bookings (trucking moves on the trucker's BOL). **Invoice** prices per-mile and per-truck lines. The **Dashboard** has a Direction filter and a Trucking mode.

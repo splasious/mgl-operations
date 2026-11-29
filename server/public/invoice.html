@@ -85,8 +85,16 @@ button,input,select,textarea{font:inherit;color:inherit}
 .btn-g:hover{background:var(--accent-soft)}
 .btn[disabled]{opacity:.45;pointer-events:none}
 /* modes */
-.modes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-@media(max-width:1000px){.modes{grid-template-columns:repeat(3,1fr)}}
+.modes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+@media(max-width:1100px){.modes{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:600px){.modes{grid-template-columns:repeat(2,1fr)}}
+.dirbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--field)}
+.seg button{border:0;background:none;padding:7px 16px;font:inherit;font-weight:600;font-size:13px;color:var(--muted);cursor:pointer}
+.seg button+button{border-left:1px solid var(--border)}
+.seg button.on{background:var(--accent);color:#fff}
+.seg button:disabled{cursor:not-allowed;opacity:.5}
+.dirbar .hint{font-size:12px;color:var(--muted)}
 .mode{position:relative;border:1px solid var(--border);border-radius:8px;padding:10px;cursor:pointer;display:flex;flex-direction:column;gap:6px;background:var(--field);color:var(--muted)}
 .mode input{position:absolute;opacity:0}
 .mode strong{color:var(--text);font-size:13px}.mode small{font-size:10.5px;line-height:1.25}
@@ -950,7 +958,7 @@ const DEF = { storage: { mode: 'local', url: '', key: '', user: '' }, ai: { endp
   bank: { account_name: 'Miami Freight & Logistics Services, Inc. DBA Miami Global Lines', bank: 'Bank of America', account: '3810 4344 6528', wire: '026009593', ach: '021200339', swift: 'BOFAUS3N', address: '' },
   terms: { card: 'All payments by credit card are subject to a 4% card processing fee (approx. cash discount).', late: 'Payment received after 7 days of vessel sailing will attract a late fee of $100, $150 or more depending on the carrier; the party to bill is responsible.', thanks: 'Thank you for your business.' },
   defTerms: 'Due on receipt', numPattern: '{REF}', numPrefix: 'MGL-INV-', cardPct: 4, defMode: 'breakup', defQtyRate: true, emailCc: '', fx: { USD: 1, EUR: 1.08, GBP: 1.27, AED: 0.2723, INR: 0.0119, CNY: 0.138, CAD: 0.72, MXN: 0.05 },
-  qb: { postAs: 'breakup', defaultItem: 'Freight Services', items: { OFR: 'Ocean Freight', AFR: 'Air Freight', OTHC: 'Terminal Handling', DTHC: 'Terminal Handling', PUP: 'Trucking', DEL: 'Trucking', DOC: 'Documentation', AES: 'Documentation', CCX: 'Customs Clearance', CCI: 'Customs Clearance', INS: 'Insurance' } } };
+  qb: { postAs: 'breakup', defaultItem: 'Freight Services', items: { OFR: 'Ocean Freight', AFR: 'Air Freight', OTHC: 'Terminal Handling', DTHC: 'Terminal Handling', PUP: 'Trucking', DEL: 'Trucking', DOC: 'Documentation', AES: 'Documentation', CCX: 'Customs Clearance', CCI: 'Customs Clearance', INS: 'Insurance', LH: 'Trucking', FSCT: 'Trucking', DETO: 'Trucking', DETD: 'Trucking', CHAS: 'Trucking', PIER: 'Trucking', TONU: 'Trucking', ISF: 'Customs Clearance', CBOND: 'Customs Clearance', PGA: 'Customs Clearance', DUTY: 'Duties & Taxes', CEXAM: 'Customs Clearance', IDOC: 'Documentation' } } };
 let S = merge(clone(DEF), LS.get('mgl_inv_settings', {}));
 if (!LS.get('mgl_inv_settings', null)) { for (const k of ['mgl_bl_settings', 'mgl_dr_settings', 'mgl_crm_settings', 'mgl_settings']) { const o = LS.get(k, null); if (o && o.storage && o.storage.url) { S.storage = { ...S.storage, ...o.storage }; break; } } const qs = LS.get('mgl_settings', {}); if (qs.fx) S.fx = { ...S.fx, ...qs.fx }; }
 const saveS = () => LS.set('mgl_inv_settings', S);
@@ -1031,8 +1039,8 @@ async function loadQuotes(force) {
   const seen = new Set(items.map(q => q.ref)); Object.values(LS.get('mgl_files', {})).forEach(q => { if (q && q.ref && !seen.has(q.ref)) items.push(q); });
   QUOTES = items.filter(q => q && q.ref && q.quote); QLOADED = true; return QUOTES;
 }
-function qMetrics(q) { const m = q.mode, eq = q.equipment || [], cont = ['FCL', 'OOG'].includes(m) ? eq.reduce((s, e) => s + num(e.qty), 0) : 0, units = m === 'RORO' ? eq.reduce((s, e) => s + num(e.qty), 0) : 0, kg = num(q.gross), cbm = num(q.vol); return { m, cont, units, kg, cbm, wm: r2(Math.max(kg / 1000, cbm)), chg: Math.ceil(Math.max(kg, cbm * 166.67) * 2) / 2, pcs: num(q.pcs) }; }
-function autoQty(basis, q) { const x = qMetrics(q); switch (basis) { case 'Per container': return x.m === 'RORO' ? (x.units || 1) : (x.cont || 1); case 'Per truck': return ['FCL', 'OOG'].includes(x.m) ? (x.cont || 1) : 1; case 'Per W/M': return Math.max(x.m === 'LCL' ? 1 : 0, x.wm) || 1; case 'Per CBM': return x.cbm || 1; case 'Per ton': return r2(x.kg / 1000) || 1; case 'Per KG': return (x.m === 'AIR' ? x.chg : x.kg) || 1; case 'Per unit': return x.m === 'RORO' ? (x.units || 1) : (x.pcs || x.cont || 1); default: return 1; } }
+function qMetrics(q) { const m = q.mode, eq = q.equipment || [], cont = ['FCL', 'OOG'].includes(m) ? eq.reduce((s, e) => s + num(e.qty), 0) : 0, units = m === 'RORO' ? eq.reduce((s, e) => s + num(e.qty), 0) : 0, trucks = m === 'TRUCK' ? eq.reduce((s, e) => s + num(e.qty), 0) : 0, kg = num(q.gross), cbm = num(q.vol); return { m, cont, units, trucks, miles: num(q.miles), kg, cbm, wm: r2(Math.max(kg / 1000, cbm)), chg: Math.ceil(Math.max(kg, cbm * 166.67) * 2) / 2, pcs: num(q.pcs) }; }
+function autoQty(basis, q) { const x = qMetrics(q); switch (basis) { case 'Per container': return x.m === 'RORO' ? (x.units || 1) : x.m === 'TRUCK' ? (x.trucks || 1) : (x.cont || 1); case 'Per truck': return ['FCL', 'OOG'].includes(x.m) ? (x.cont || 1) : x.m === 'TRUCK' ? (x.trucks || 1) : 1; case 'Per mile': return r2((x.miles || 1) * (x.trucks || 1)); case 'Per W/M': return Math.max(x.m === 'LCL' ? 1 : 0, x.wm) || 1; case 'Per CBM': return x.cbm || 1; case 'Per ton': return r2(x.kg / 1000) || 1; case 'Per KG': return (x.m === 'AIR' ? x.chg : x.kg) || 1; case 'Per unit': return x.m === 'RORO' ? (x.units || 1) : x.m === 'TRUCK' ? (x.trucks || 1) : (x.pcs || x.cont || 1); default: return 1; } }
 const eqText = q => (q.equipment || []).filter(e => e.type).map(e => `${pad2(num(e.qty) || 1)} x ${(String(e.type).match(/\((.+)\)/) || [, e.type])[1]}`).join(' + ');
 const qStatus = q => { const s = q.quote.status || 'Draft'; return ['Draft', 'Sent'].includes(s) && q.quote.valid && toDate(q.quote.valid) < toDate(today()) ? 'Expired' : s; };
 function quoteTotal(rec) { const q = rec.quote; return r2((q.charges || []).filter(c => num(c.sell)).reduce((a, c) => a + (String(c.qty ?? '').trim() !== '' ? num(c.qty) : autoQty(c.basis, q)) * conv(num(c.sell), c.cur, q.currency || 'USD'), 0)); }
@@ -1055,7 +1063,7 @@ async function invoiceFromQuote(rec, opts = {}) {
   const o = newInvoice({ ref: rec.ref, currency: q.currency || 'USD', terms: cb?.terms || terms, quote_rev: q.rev || 1, source: 'quotation ' + rec.ref + '-Q' + (q.rev || 1),
     bill_to: { company: c.company || '', contact: c.contact || '', address: cb?.address || c.address || [c.city, c.country].filter(Boolean).join(', '), email: c.email || '', tax_id: cb?.tax_id || '', qb_id: cb?.qb_id || c.qb_id || '' },
     ship_to: { company: x.consignee || '', address: x.consignee_addr || '', place: q.pod || '' },
-    ship: { mode: q.mode, carrier: x.carrier || q.carrier || '', vessel: x.vessel || '', voyage: x.voyage || '', booking_no: x.booking_no || '', bl_no: x.bl_no || '', containers: x.containers || x.vins || '', equipment: eqText(q), pol: q.pol || '', pod: q.pod || '', etd: x.etd || q.etd || '', eta: q.eta || '', commodity: x.commodity || q.commodity || '', weight: x.weight || (num(q.gross) ? `${num(q.gross).toLocaleString()} KGS` : ''), sales_rep: q.sales || '' },
+    ship: { mode: q.mode === 'TRUCK' ? 'Trucking (USA)' + (num(q.miles) ? ` · ${num(q.miles)} miles` : '') : [{ FCL: 'FCL', LCL: 'LCL', OOG: 'OOG', BB: 'Breakbulk', RORO: 'RoRo', AIR: 'Air freight' }[q.mode] || q.mode, q.dir === 'Import' ? 'Import' : q.mode ? 'Export' : ''].filter(Boolean).join(' · '), carrier: x.carrier || q.carrier || '', vessel: x.vessel || '', voyage: x.voyage || '', booking_no: x.booking_no || '', bl_no: x.bl_no || '', containers: x.containers || x.vins || '', equipment: eqText(q), pol: q.pol || '', pod: q.pod || '', etd: x.etd || q.etd || '', eta: q.eta || '', commodity: x.commodity || q.commodity || '', weight: x.weight || (num(q.gross) ? `${num(q.gross).toLocaleString()} KGS` : ''), sales_rep: q.sales || '' },
     lines: linesFromQuote(rec), recipients: recipientsFor(c.company, c.email) });
   o.inv_no = nextNo(rec.ref, same);
   return o;
@@ -1361,7 +1369,7 @@ function saveSettingsFromForm() { $$('[data-s]').forEach(el => { setPath(S, el.d
 /* init */
 (async function init() {
   $('#f-status').innerHTML = `<option value="">All statuses</option><option value="open">Open (unpaid)</option>${['Draft', 'Approved', 'Sent', 'Partially paid', 'Overdue', 'Paid', 'Void'].map(s => `<option>${s}</option>`).join('')}`;
-  $('#dl-charges').innerHTML = ['Ocean freight', 'Air freight', 'Origin terminal handling (THC)', 'Destination terminal handling', 'Pick-up / pre-carriage trucking', 'Delivery trucking', 'Export documentation fee', 'AES / EEI export filing', 'Bill of lading fee', 'Export customs clearance', 'Import customs clearance', 'Cargo insurance', 'Bunker adjustment (BAF)', 'Peak season surcharge', 'Detention', 'Demurrage', 'Storage', 'Chassis', 'Inspection / exam fee', 'Courier fee'].map(x => `<option>${x}</option>`).join('');
+  $('#dl-charges').innerHTML = ['Ocean freight', 'Air freight', 'Origin terminal handling (THC)', 'Destination terminal handling', 'Pick-up / pre-carriage trucking', 'Delivery trucking', 'Export documentation fee', 'AES / EEI export filing', 'Bill of lading fee', 'Export customs clearance', 'Import customs clearance', 'Cargo insurance', 'Bunker adjustment (BAF)', 'Peak season surcharge', 'Detention', 'Demurrage', 'Storage', 'Chassis', 'Inspection / exam fee', 'Courier fee', 'Line haul (trucking)', 'Fuel surcharge (trucking)', 'Detention at pick-up', 'Detention at delivery', 'Liftgate', 'Lumper / unloading', 'Truck ordered not used (TONU)', 'Pier pass / clean truck fee', 'ISF 10+2 filing', 'Customs bond (single entry)', 'Duties & taxes (at cost)', 'CBP exam (at cost)', 'FDA / USDA / PGA filing'].map(x => `<option>${x}</option>`).join('');
   setSaved(); updateCounts(); show('dash');
   if (apiOn()) syncFromServer(true).then(async () => { flush(); updateCounts(); await loadQuotes(true); if (view === 'dash') renderDash(); if (view === 'list') renderList(); const L = list().filter(x => x.qb?.id && !['Paid', 'Void', 'Draft'].includes(status(x))).slice(0, 20); for (const x of L) await qbRefresh(x, true); });
 })();

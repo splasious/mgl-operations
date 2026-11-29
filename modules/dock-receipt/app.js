@@ -529,9 +529,9 @@ function newDialog() {
 function openDR(id) { cur = DRS[id]; if (!cur) return; show('edit'); }
 function createDR(kind, seed, src) { const o = newDR(kind, seed); cur = o; touch(o); persist(); if (apiOn()) flush(); updateCounts(); show('edit'); if (src) toast(src, 'ok'); }
 async function bookingPicker(kind, target) {
-  const L = await bookingList();
+  const all = await bookingList(), L = all.filter(b => b.form?.mode !== 'TRUCK' && b.form?.dir !== 'Import'), skipped = all.length - L.length;
   if (!L.length) { modal('⚓ Fill from booking', '<p>No bookings found in the Booking module (this browser' + (apiOn() ? ' or the server' : '') + '). Create the booking first, or start blank.</p>'); return; }
-  modal('⚓ Pick the booking (MGL Ref)', `<input class="tin" id="bk-q" placeholder="Search MGL Ref, shipper, POL/POD, booking no…" style="margin-bottom:10px"><div class="tw" style="max-height:420px;overflow:auto"><table class="rp"><thead><tr><th>MGL Ref</th><th>Mode</th><th>Shipper</th><th>Route</th><th>Carrier booking</th><th>Status</th></tr></thead><tbody id="bk-body">${L.map(b => { const d = b.form || {}, c = Object.values(b.req || {}).find(q => q.status === 'Confirmed');
+  modal('⚓ Pick the booking (MGL Ref)', `${skipped ? `<p class="hint" style="margin:0 0 8px">${skipped} trucking / import booking(s) hidden — a dock receipt is for export cargo delivered to the US terminal.</p>` : ''}<input class="tin" id="bk-q" placeholder="Search MGL Ref, shipper, POL/POD, booking no…" style="margin-bottom:10px"><div class="tw" style="max-height:420px;overflow:auto"><table class="rp"><thead><tr><th>MGL Ref</th><th>Mode</th><th>Shipper</th><th>Route</th><th>Carrier booking</th><th>Status</th></tr></thead><tbody id="bk-body">${L.map(b => { const d = b.form || {}, c = Object.values(b.req || {}).find(q => q.status === 'Confirmed');
     return `<tr data-bk="${esc(b.ref)}" data-txt="${esc([b.ref, d.shipper, d.pol, d.pod, c?.bkg_no, d.carrier_bkg].join(' ').toLowerCase())}"><td class="mono"><a>${esc(b.ref)}</a></td><td>${esc(d.mode || '')}</td><td>${esc(firstLine(d.shipper))}</td><td>${esc([d.pol, d.pod].filter(Boolean).join(' → '))}</td><td>${esc(c?.bkg_no || d.carrier_bkg || '')}</td><td>${esc(b.status || '')}</td></tr>`; }).join('')}</tbody></table></div>`, '<button class="btn" data-act="close">Cancel</button>', true);
   window._bk = { L, kind, target };
 }
