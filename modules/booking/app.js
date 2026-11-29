@@ -156,6 +156,10 @@ async function newBooking(fromForm, source, quoteNo) {
   let ref;
   try { ref = fromForm?.fwd_ref && /^[A-Z0-9]{2,8}-\d{4}-\d{3,8}$/.test(fromForm.fwd_ref) && !BK[fromForm.fwd_ref] ? fromForm.fwd_ref : await newRef(fromForm?.mode || 'FCL'); }
   catch (e) { online = false; setStatus(); toast('Cannot get a new MGL Ref — the PostgreSQL server is unreachable. Numbers are issued only by the server.', 'err'); return false; }
+  if (fromForm?.carrier_name && !(fromForm.carriers || []).length) {   // accepted carrier from the quotation → pre-tick it
+    const nm = String(fromForm.carrier_name).toLowerCase().replace(/[^a-z0-9]/g, ''), hit = nm && MGL.CARRIERS.find(c => [c.name, c.full, c.id].some(v => { const k = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, ''); return k && (k === nm || k.startsWith(nm) || nm.startsWith(k)); }));
+    if (hit) fromForm = { ...fromForm, carriers: [hit.id] }; }
+  if (fromForm) { fromForm = { ...fromForm }; delete fromForm.carrier_name; }
   const f = fromForm ? { ...blankForm(ref), ...fromForm, fwd_ref: ref, iata_code: fromForm.iata_code || S.company.iata || '', share_iata: fromForm.share_iata ?? true } : blankForm(ref);
   R = newRecord(ref, f, source, quoteNo); BK[ref] = R;
   loading = true; form.reset(); MGL.fill(R.form); loading = false;

@@ -271,3 +271,5 @@ body.wide .aside{display:none}body.wide .layout{grid-template-columns:196px minm
 .opt-sub .sp{flex:1}.opt .tw{margin:0}
 .opt.client .int{display:none}
 .sail th:nth-child(3){width:12%}
+
+.acc-opt{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;padding:10px 12px;border:1px solid var(--line,#d0d5dd);border-radius:10px;margin:8px 0;cursor:pointer}.acc-opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft,#eaf2fb)}.acc-opt small{grid-column:2/4;color:#667085}.acc-opt span{font-weight:600}

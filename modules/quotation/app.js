@@ -336,7 +336,7 @@ function quoteBlocks(q) {
   return q.options.map((o, i) => ({ ...o, ...Object.fromEntries(OPT_KEYS.map(k => [k, optVal(q, i, k)])), i, main: i === 0, sailings: isTruck(q) ? [] : (o.sailings || []).filter(sailFilled), arr: i ? (Array.isArray(o.charges) ? o.charges : null) : (q.charges || []) }))
     .filter(b => b.main || b.carrier || b.sailings.length || (b.arr && totalsOf(b.arr).sell));
 }
-const blockTitle = b => `Option ${b.i + 1}: ${b.carrier || '—'}${b.main ? ' (proposed)' : ''}`;
+const blockTitle = b => `Option ${b.i + 1}: ${b.carrier || '—'}${b.main ? (R?.quote?.status === 'Accepted' ? ' (accepted)' : ' (proposed)') : ''}`;
 const blockInfo = (q, b) => { const tr = isTruck(q), fu = LB(q).fu; return [!tr && (b.routing === 'Transshipment' ? (b.via ? 'T/S via ' + b.via : 'Transshipment') : b.routing), !tr && b.frequency && b.frequency + ' service', b.transit && `${b.transit} days transit`, b.free_o && `${b.free_o} ${fu} free ${tr ? 'loading' : 'at origin'}`, b.free_d && `${b.free_d} ${fu} free ${tr ? 'unloading' : 'at destination'}`, b.note].filter(Boolean).join(' · '); };
 /* carrier fields exactly as on the form: label/value pairs, same order */
 const blockFields = (q, b) => { const tr = isTruck(q), LL = LB(q);
@@ -353,7 +353,7 @@ function renderOpts() {
   const bind = (i, k) => i ? `data-o="${k}"` : `data-b="quote.${k}"`, v = (i, k) => esc(optVal(q, i, k));
   const fld = (i, k, lab, extra = '', hint = '') => `<label class="f"><span>${lab}</span><input class="tin" ${bind(i, k)} value="${v(i, k)}" ${extra}>${hint ? `<small class="hint">${hint}</small>` : ''}</label>`;
   $('#opt-list').innerHTML = O.map((o, i) => `<div class="opt${i ? '' : ' main'}${cv ? ' client' : ''}" data-oi="${i}">
-<div class="opt-bar"><span class="opt-badge">Option ${i + 1} · ${i ? 'Alternative' : 'Proposed'}</span><b class="opt-name">${v(i, 'carrier') || (i ? '' : '')}</b><span class="sp"></span><span class="opt-sum"></span>${i ? `<button type="button" class="btn btn-s" data-act="opt-main" title="Make this option 1 (proposed)">★ Make proposed</button><button type="button" class="btn btn-s" data-act="opt-up" ${i > 1 ? '' : 'disabled'} title="Move up">↑</button><button type="button" class="rm" data-act="opt-rm" title="Remove this option" aria-label="Remove option ${i + 1}">✕</button>` : ''}</div>
+<div class="opt-bar"><span class="opt-badge">Option ${i + 1} · ${i ? 'Alternative' : R.quote.status === 'Accepted' ? '✓ Accepted by client' : 'Proposed'}</span><b class="opt-name">${v(i, 'carrier') || (i ? '' : '')}</b><span class="sp"></span><span class="opt-sum"></span>${i ? `<button type="button" class="btn btn-s" data-act="opt-main" title="Make this option 1 (proposed)">★ Make proposed</button><button type="button" class="btn btn-s" data-act="opt-up" ${i > 1 ? '' : 'disabled'} title="Move up">↑</button><button type="button" class="rm" data-act="opt-rm" title="Remove this option" aria-label="Remove option ${i + 1}">✕</button>` : ''}</div>
 <div class="g g4">${fld(i, 'carrier', LL.carrier + '<b>*</b>', `list="carrierlist" placeholder="${tr ? 'e.g. J.B. Hunt' : air ? 'e.g. Emirates SkyCargo' : 'e.g. MSC'}"`)}
 ${tr ? '' : `<label class="f"><span>Routing</span><select class="tin" ${bind(i, 'routing')}>${['Direct', 'Transshipment'].map(x => `<option ${x === (optVal(q, i, 'routing') || 'Direct') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
 ${fld(i, 'via', air ? 'Via (hub airport)' : 'Via (T/S port)', `placeholder="${air ? 'e.g. DXB' : 'e.g. Algeciras'}"`)}
@@ -472,7 +472,7 @@ function progress() {
     ['c-carriers', 'Pricing', t.sell ? (t.margin < 0 ? 'bad' : 'done') : q.charges.length ? 'prog' : '', t.sell ? `${money(t.sell, q.currency)} · ${t.margin}%` : 'Buy & sell rates'],
     ['check', 'Checked', !t.sell ? '' : errs ? 'bad' : 'done', !t.sell ? 'Run quote check' : errs ? `${errs} issue(s) to fix` : 'No blocking issues'],
     ['send', 'Sent', ['Sent', 'Accepted', 'Rejected'].includes(q.status) ? 'done' : '', q.sent_at ? 'Sent ' + fmtD(q.sent_at.slice(0, 10)) + (q.sent_log?.length ? ` · ${q.sent_log.at(-1).to}` : '') : ['Accepted', 'Rejected'].includes(q.status) ? 'Done' : 'Email PDF to client'],
-    ['outcome', 'Outcome', st === 'Accepted' ? 'done' : ['Rejected', 'Expired'].includes(st) ? 'bad' : st === 'Sent' ? 'prog' : '', st === 'Accepted' ? (q.handoff_at ? 'Won · handed to Booking' : 'Won') : ['Rejected', 'Expired'].includes(st) ? st : 'Awaiting client']
+    ['outcome', 'Outcome', st === 'Accepted' ? 'done' : ['Rejected', 'Expired'].includes(st) ? 'bad' : st === 'Sent' ? 'prog' : '', st === 'Accepted' ? (q.handoff_at ? 'Won · handed to Booking' : 'Won') + (q.accepted?.carrier ? ' · ' + q.accepted.carrier : '') : ['Rejected', 'Expired'].includes(st) ? st : 'Awaiting client']
   ];
 }
 function renderStages() {
@@ -1093,6 +1093,23 @@ function clientMemory(name) {
   ['contact', 'email', 'phone', 'addr', 'terms', 'qb_id'].forEach(k => { if (!R.client[k] && prev.client[k]) { R.client[k] = prev.client[k]; n++; } });
   if (n) { fillBound($('#c-client')); toast(`Client details filled from ${prev.ref}`, 'ok'); }
 }
+/* move option i to the top (proposed / accepted): its carrier fields and charges become the quote's main data */
+function makeMain(i, quiet) { const q = R.quote, O = optsOf(q); if (!(i > 0)) return;
+  const priced = Array.isArray(O[i].charges) && O[i].charges.length; OPT_KEYS.forEach(k => O[0][k] = q[k] ?? ''); O[0].charges = q.charges; [O[0], O[i]] = [O[i], O[0]];
+  OPT_KEYS.forEach(k => { q[k] = O[0][k] ?? ''; delete O[0][k]; }); q.charges = priced ? O[0].charges : clone(O[i].charges); delete O[0].charges; CHG = 0;
+  renderOpts(); renderSummary(); renderStages(); save();
+  if (!quiet) toast(`${O[0].carrier || 'Option ' + (i + 1)} is now the proposed carrier${priced ? ' — its charges are now the main quote' : ' — it had no charges of its own, so option 1’s charges were kept'}`, 'ok'); }
+/* record which carrier the client accepted (always option 1 after makeMain) */
+function markAccepted(origNo) { const q = R.quote, s = isTruck(q) ? null : (optsOf(q)[0].sailings || []).find(sailFilled);
+  q.status = 'Accepted'; q.accepted = { carrier: q.carrier || '', option: origNo || q.accepted?.option || 1, total: totals().sell, currency: q.currency || 'USD',
+    sailing: s ? [s.vessel, s.voyage].filter(Boolean).join(' / ') + (s.etd ? ' · ETD ' + s.etd : '') : '', at: new Date().toISOString(), by: S.me || q.sales || '' }; }
+function acceptDialog() { const q = R.quote, O = optsOf(q), list = O.map((o, i) => ({ i, c: optVal(q, i, 'carrier') })).filter(x => x.i === 0 || x.c || (O[x.i].charges || []).length);
+  if (list.length < 2) { markAccepted(1); save(true); renderAll(); toast(`${qno()} accepted${q.carrier ? ' — ' + q.carrier : ''}. Booking and Invoice will use these rates.`, 'ok'); return; }
+  modal('Client accepted which carrier?', `<p class="hint" style="margin-top:0">The accepted option becomes Option 1. Booking (carrier, sailing) and Invoice (charges) pull from it; the other options stay on file.</p>
+  ${list.map(({ i, c }) => { const s = (O[i].sailings || []).find(sailFilled); return `<label class="acc-opt"><input type="radio" name="acc" value="${i}" ${i === 0 ? 'checked' : ''}>
+    <b>Option ${i + 1}: ${esc(c || '(no carrier)')}</b> <span>${esc(optTotalTxt(q, i))}</span>
+    <small>${esc([optVal(q, i, 'routing') === 'Transshipment' && optVal(q, i, 'via') ? 'T/S ' + optVal(q, i, 'via') : optVal(q, i, 'routing'), optVal(q, i, 'transit') ? optVal(q, i, 'transit') + ' days' : '', s ? [s.vessel, s.voyage].filter(Boolean).join(' / ') + (s.etd ? ' · ETD ' + fmtD(s.etd) : '') : ''].filter(Boolean).join(' · '))}</small></label>`; }).join('')}`,
+  '<button class="btn btn-p" data-act="accept-go">Mark accepted</button>'); }
 function toBookingDraft() {
   const q = R.quote, x = metrics();
   const modeMap = { FCL: 'FCL', LCL: 'FCL', OOG: 'OOG', BB: 'BB', RORO: 'RORO', AIR: 'AIR', TRUCK: 'TRUCK' };
@@ -1103,7 +1120,7 @@ function toBookingDraft() {
     roro: q.mode === 'RORO' ? q.equipment.map(e => ({ qty: e.qty, type: e.type })) : [{}], bb: q.mode === 'BB' ? [{ desc: q.commodity, pcs: q.pcs, notes: q.dims }] : [{}],
     air: q.mode === 'AIR' ? [{ pcs: q.pcs }] : [{}], truck: q.mode === 'TRUCK' ? q.equipment.map(e => ({ qty: e.qty, type: e.type, miles: q.miles || '', stops: q.via || '' })) : [{}],
     ...(() => { const s = isTruck(q) ? null : (optsOf(q)[0].sailings || []).find(sailFilled); return s ? { vessel: s.vessel || '', voyage: s.voyage || '', etd: s.etd || '', eta: s.eta || '' } : {}; })(),
-    pickup_addr: q.mode === 'TRUCK' ? q.receipt || '' : '', delivery_addr: q.mode === 'TRUCK' ? q.delivery || '' : '', comments: `Ref quotation ${qno()}.${q.mode === 'LCL' ? ' LCL shipment: ' + x.wm + ' W/M.' : ''}`,
+    carrier_name: q.carrier || '', pickup_addr: q.mode === 'TRUCK' ? q.receipt || '' : '', delivery_addr: q.mode === 'TRUCK' ? q.delivery || '' : '', comments: `Ref quotation ${qno()}.${q.mode === 'LCL' ? ' LCL shipment: ' + x.wm + ' W/M.' : ''}`,
     cargo: [{ hs: q.hs || '', desc: q.commodity || '', gross: q.gross || '', wunit: 'KG', vol: q.vol || '', vunit: 'CBM', pkgs: q.pcs || '', haz: !!q.dg, un: q.un || '', imo: q.imo || '' }] };
   LS.set('mgl_draft', d);
   R.quote.handoff_at = new Date().toISOString(); R.job = { ...(R.job || {}), stage: 'BOOKING' };
@@ -1176,11 +1193,9 @@ document.addEventListener('click', async e => {
     case 'opt-add': { const q = R.quote, O = optsOf(q); if (O.length >= MAX_OPT) break; O.push({ carrier: '', routing: 'Direct', via: '', frequency: q.frequency || '', transit: '', free_o: q.free_o || '', free_d: '', note: '', sailings: isTruck(q) ? [] : [blankSail(), blankSail()], charges: clone(q.charges || []) }); renderOpts(); save(); $(`.opt[data-oi="${O.length - 1}"] [data-o=carrier]`)?.focus(); toast('Option added with a copy of option 1’s charges — update the rates that differ for this carrier', 'ok'); $(`[data-oi="${O.length - 1}"] [data-o=carrier]`)?.focus(); break; }
     case 'opt-rm': { const i = +b.closest('[data-oi]').dataset.oi; const O = optsOf(R.quote); if (i > 0 && (!(O[i].carrier || O[i].sailings.some(sailFilled)) || confirm(`Remove option ${i + 1}${O[i].carrier ? ' (' + O[i].carrier + ')' : ''} and its charges?`))) { O.splice(i, 1); if (CHG >= i) CHG = Math.max(0, CHG - (CHG === i ? CHG : 1)); renderOpts(); renderCharges(); renderSummary(); save(); } break; }
     case 'opt-up': { const i = +b.closest('[data-oi]').dataset.oi, O = optsOf(R.quote); if (i > 1) { [O[i - 1], O[i]] = [O[i], O[i - 1]]; if (CHG === i) CHG--; else if (CHG === i - 1) CHG++; renderOpts(); renderCharges(); save(); } break; }
-    case 'opt-main': { const i = +b.closest('[data-oi]').dataset.oi, q = R.quote, O = optsOf(q); if (i > 0) {
-        const priced = Array.isArray(O[i].charges) && O[i].charges.length; OPT_KEYS.forEach(k => O[0][k] = q[k] ?? ''); O[0].charges = q.charges; [O[0], O[i]] = [O[i], O[0]];
-        OPT_KEYS.forEach(k => { q[k] = O[0][k] ?? ''; delete O[0][k]; }); q.charges = priced ? O[0].charges : clone(O[i].charges); delete O[0].charges; CHG = 0;
-        renderOpts(); renderSummary(); renderStages(); save();
-        toast(`${O[0].carrier || 'Option ' + (i + 1)} is now the proposed carrier${priced ? ' — its charges are now the main quote' : ' — it had no charges of its own, so option 1’s charges were kept'}`, 'ok'); } break; }
+    case 'opt-main': { const i = +b.closest('[data-oi]').dataset.oi, acc = R.quote.accepted;
+        if (i > 0 && R.quote.status === 'Accepted' && acc && !confirm(`The client accepted ${acc.carrier || 'option ' + acc.option}. Make ${optsOf(R.quote)[i].carrier || 'option ' + (i + 1)} the accepted carrier instead? Booking and Invoice will use it.`)) break;
+        makeMain(i); if (i > 0 && R.quote.status === 'Accepted') { markAccepted(i + 1); save(true); renderAll(); } break; }
     case 'chg-copy': CHG = +b.closest('[data-oi]').dataset.oi; if (CHG > 0 && (!chgArr().some(r => num(r.sell) || num(r.buy)) || confirm('Replace this carrier’s charges with a copy of option 1’s charges?'))) { R.quote.options[CHG].charges = clone(R.quote.charges || []); renderCharges(); renderOpts(); save(); } break;
     case 'sl-add': { const o = optsOf(R.quote)[+b.closest('[data-oi]').dataset.oi]; if (o.sailings.length < MAX_SAIL) { o.sailings.push(blankSail()); renderOpts(); save(); } break; }
     case 'sl-rm': { const o = optsOf(R.quote)[+b.closest('[data-oi]').dataset.oi]; o.sailings.splice(+b.closest('[data-si]').dataset.si, 1); renderOpts(); save(); break; }
@@ -1204,7 +1219,10 @@ document.addEventListener('click', async e => {
     case 'q-copy': copy(subj() + '\n\n' + plainQuote(false)); break;
     case 'q-mail': await emailDialog(); break;
     case 'q-sent': R.quote.status = 'Sent'; R.quote.sent_at = new Date().toISOString(); save(true); closeModal(); renderAll(); toast(`${qno()} marked as sent`, 'ok'); break;
-    case 'accept': if (!totals().sell) { toast('Add sell rates before accepting', 'err'); break; } R.quote.status = 'Accepted'; save(true); renderAll(); toast(`${qno()} accepted — convert to booking when ready`, 'ok'); break;
+    case 'accept': if (!optsOf(R.quote).some((o, i) => totalsOf(optCharges(R.quote, i)).sell)) { toast('Add sell rates before accepting', 'err'); break; } acceptDialog(); break;
+    case 'accept-go': { const i = +($('input[name=acc]:checked')?.value || 0); closeModal(); if (i > 0) makeMain(i, true);
+      if (!totals().sell) { toast('That option has no sell rates yet — price it first', 'err'); renderAll(); break; }
+      markAccepted(i + 1); save(true); renderAll(); toast(`${qno()} accepted — ${R.quote.carrier || 'option ' + (i + 1)}. Booking and Invoice will use this carrier’s rates.`, 'ok'); break; }
     case 'to-booking': if (!R.quote.pol || !R.quote.pod) { toast('Add origin and destination first', 'err'); show('quote'); break; } if (qStatus() !== 'Accepted') { toast('Mark the quotation as accepted first', 'err'); break; } toBookingDraft(); break;
     case 'qb-estimate': await qbPush('estimate'); break;
     case 'qb-test': { const ep = qbEndpoint(); if (!ep) { toast('Use the PostgreSQL server or enter a middleware URL first', 'err'); break; } try { const r = await fetch(ep, { method: 'POST', headers: hdrs(S.qb.key), body: JSON.stringify({ action: 'ping', environment: S.qb.env, realmId: S.qb.realm }) }); const j = await r.json().catch(() => ({})); toast(r.ok ? 'QuickBooks connected ✓' : 'QuickBooks: ' + (j.error || 'HTTP ' + r.status), r.ok ? 'ok' : 'err'); } catch (err) { toast('Cannot reach QuickBooks endpoint: ' + err.message, 'err'); } break; }
