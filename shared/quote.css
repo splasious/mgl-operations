@@ -235,3 +235,21 @@ body.wide .aside{display:none}body.wide .layout{grid-template-columns:196px minm
 .sendopt:hover:not([disabled]){border-color:var(--accent);background:var(--accent-soft)}
 .sendopt b{font-size:13.5px;color:var(--text)}.sendopt small{font-size:11.5px;color:var(--muted);line-height:1.35}
 .sendopt[disabled]{opacity:.5;cursor:not-allowed}
+
+/* carrier options & sailing schedule */
+.opt{border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;background:var(--card)}
+.opt.main{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.opt-h{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.opt-badge{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--accent);background:var(--accent-soft,#eaf2fb);border-radius:999px;padding:3px 10px}
+.opt:not(.main) .opt-badge{color:var(--muted);background:var(--field)}
+.opt-h .sp{flex:1}
+.sail{width:100%;border-collapse:collapse;margin-top:6px}
+.sail th{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left;padding:4px 6px}
+.sail td{padding:3px 4px;vertical-align:middle}.sail td:first-child{font-weight:700;color:var(--muted);width:26px;text-align:center}
+.sail .tin{width:100%}.sail .tt{white-space:nowrap;font-size:12.5px;font-weight:600;color:var(--accent);min-width:58px;text-align:right}
+.opt .addsl{margin-top:6px}
+.qdoc .sched{margin:0 0 14px}.qdoc .sched td,.qdoc .sched th{font-size:12px}.qdoc .sched .oh td{background:#F2F5FB;font-weight:700}
+.linkbtn{background:none;border:0;padding:0;color:var(--accent);font-weight:600;font-size:12.5px;cursor:pointer;font-family:inherit}.linkbtn:hover{text-decoration:underline}
+.sail{table-layout:fixed}.sail th:nth-child(1){width:26px}.sail th:nth-child(2){width:26%}.sail th:nth-child(3){width:13%}.sail th:nth-child(7){width:70px}.sail th:nth-child(8){width:34px}
+.sail th:nth-child(2){width:21%}.sail th:nth-child(3){width:10%}.sail input[type=date]{min-width:0;padding-left:8px;padding-right:4px}
+.opt .addsl{display:block;text-align:left}

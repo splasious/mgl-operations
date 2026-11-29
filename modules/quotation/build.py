@@ -47,7 +47,7 @@ quote = f'''
 <section class="view" data-view="quote">
 <div class="vh"><div><h1>Freight Quotation</h1><p>Price a shipment, check the margin and send a branded quotation. The MGL Ref created here is the key every later module (Booking, Docs, Invoicing) will use.</p></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="revise">New revision</button><button class="btn" data-act="duplicate">Duplicate as new MGL Ref</button><button class="btn" data-act="pdf">⬇ Download PDF</button><button class="btn btn-p" data-act="email">✉ Email quotation (PDF)</button></div></div>
-<nav class="jump"><a href="#c-head">Header</a><a href="#c-client">Client</a><a href="#c-mode">Mode</a><a href="#c-route">Routing</a><a href="#c-cargo">Cargo</a><a href="#c-charges">Charges</a><a href="#c-terms">Terms</a></nav>
+<nav class="jump"><a href="#c-head">Header</a><a href="#c-client">Client</a><a href="#c-mode">Mode</a><a href="#c-route">Routing</a><a href="#c-sail" id="jump-sail">Carriers &amp; sailings</a><a href="#c-cargo">Cargo</a><a href="#c-charges">Charges</a><a href="#c-terms">Terms</a></nav>
 
 <section class="card" id="c-head"><h2><span class="num">1</span>Quotation header<span class="r"><span class="pill" id="qstatus-pill">Draft</span></span></h2>
 <div class="g g4">
@@ -98,6 +98,9 @@ quote = f'''
 {f('Cargo ready date', 'quote.ready', typ='date')}
 </div></section>
 
+<section class="card" id="c-sail"><h2><span class="num">4b</span><span id="sail-title">Carrier options &amp; sailing schedule</span><span class="r"><button type="button" class="btn btn-s" data-act="opt-add">＋ Add next best carrier</button></span></h2>
+<p class="hint" id="sail-hint" style="margin:-4px 0 12px">Option 1 is the carrier you propose (it is the carrier shown on the quote). Give two sailings, and add the next best carriers as alternatives — all of them print on the quotation PDF and email.</p>
+<div id="opt-list"></div></section>
 <section class="card" id="c-cargo"><h2><span class="num">5</span>Cargo &amp; equipment</h2>
 <div id="eq-wrap"><div class="subhead" id="eq-title">Equipment</div><div id="eq-rows"></div><button class="btn btn-s" data-act="add-eq">＋ Add equipment line</button><div style="height:12px"></div></div>
 <div class="g g4">
