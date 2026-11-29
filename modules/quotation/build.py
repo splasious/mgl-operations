@@ -1,5 +1,6 @@
 import os as _os
 ROOT = _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', '..')) + '/'
+LOCPICK = open(ROOT + 'shared/locpick.js').read()
 import os
 CSS = open(ROOT + 'shared/quote.css').read()
 LOGO_B64 = open(ROOT + 'shared/brand/logo.b64').read().strip()
@@ -250,6 +251,7 @@ html = f'''<!DOCTYPE html>
 <style>{CSS}</style></head><body>{body}
 <script>/*! jsPDF 2.5.2 (MIT) + jsPDF-AutoTable 3.8.4 (MIT) */
 {VENDOR}</script>
+<script>{LOCPICK}</script>
 <script>{JS}</script></body></html>'''
 os.makedirs('out', exist_ok=True)
 open('out/MGL-Freight-Quotation.html', 'w').write(html)

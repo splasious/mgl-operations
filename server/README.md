@@ -383,3 +383,9 @@ Run `pg_dump -Fc mgl > mgl_$(date +%F).dump` nightly. The page's **Backup (.json
 - The database stores `direction` (EXPORT / IMPORT / DOMESTIC) on `mgl.job`, `mgl.quotation` and `mgl.booking`, plus `distance_miles` on `mgl.quotation`; the register, booking and job-360 views expose it.
 - **Booking** sends a **load tender** to trucking companies for Trucking jobs (built-in truckers plus every active TRUCKER in the CRM), and carries Direction for ocean / air bookings.
 - **Dock Receipt** lists export bookings only; **Documentation** hides trucking bookings (trucking moves on the trucker's BOL). **Invoice** prices per-mile and per-truck lines. The **Dashboard** has a Direction filter and a Trucking mode.
+
+## Location look-up (UN/LOCODE)
+
+- `sql/010_mgl_unlocode.sql` creates `public.unlocode_maritime_locations`, `public.unlocode_rail_locations` and the combined view `mgl.v_location` (port / rail / airport flags).
+- The data file `sql/data/unlocode_maritime_rail_2025-1.sql` (17,520 maritime + 13,143 rail rows, edition 2025-1) is loaded automatically on start-up when the tables are empty. To load a newer edition, add the new `sql/data/unlocode_*.sql` file and redeploy; it is applied once (upsert by code).
+- `GET /api/locations?q=…&kind=port|rail|air|any&country=US` (signed-in users) feeds the pick lists on Place of receipt, Port of loading, Port of discharge, Final delivery and Via in Freight Quotation, and on the routing fields in Booking. Free text is still accepted for door addresses.

@@ -1,5 +1,6 @@
 import os as _os
 ROOT = _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', '..')) + '/'
+LOCPICK = open(ROOT + 'shared/locpick.js').read()
 import os, re
 from sections import MODE, general, PARTIES, REFS, TRANSPORT, CONTAINERS, CARGO, PAYMENT, COMMENTS, TEMPLATES
 
@@ -155,6 +156,7 @@ html = f'''<!DOCTYPE html>
 <style>{BASE}
 {SHELL}
 {EXTRA}</style></head><body>{body}
+<script>{LOCPICK}</script>
 <script>{CORE}</script>
 <script>{APP}</script></body></html>'''
 os.makedirs('out', exist_ok=True)

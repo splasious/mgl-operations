@@ -282,7 +282,7 @@ async function sendOne(id, how, btn) {
 /* ======================= AI assistant (booking) ======================= */
 function aiOut(html) { $('#ai-out').innerHTML = html; }
 const KW_DG = /lithium|batter|paint|perfume|aerosol|chemical|resin|adhesive|fuel|solvent|gas cylinder|flammable|corrosive|explosive|fireworks/i;
-const US_RE = /\b(us|usa|united states|miami|everglades|houston|savannah|new york|newark|charleston|jacksonville|baltimore|norfolk|los angeles|long beach|oakland|seattle|tacoma|new orleans|mobile|tampa|us[a-z]{3}|jfk|mia|lax|ord|atl|iah|dfw)\b/i;
+const US_RE = /\b(us|usa|united states|miami|everglades|houston|savannah|new york|newark|charleston|jacksonville|baltimore|norfolk|los angeles|long beach|oakland|seattle|tacoma|new orleans|mobile|tampa|us[a-z]{3}|jfk|mia|lax|ord|atl|iah|dfw)\b|\(US[A-Z0-9]{3}\)/i;
 function checkBooking() {
   const d = MGL.collect(), I = [], add = (lv, msg, fix) => I.push({ lv, msg, fix });
   MGL.missingRequired().forEach(m => add('e', `${m.label} is missing`, m.el?.name ? `[name="${m.el.name}"]` : m.el?.id ? '#' + m.el.id : m.el?.classList?.contains('rule') ? '.rule' : null));
@@ -593,6 +593,9 @@ MGL.init(form, { noDraft: true, onSubmit: openSend, genRef: () => { form.element
   onChange: d => { if (loading || !R) return; R.form = d; renderSummary(d); renderResponses(); save(); } });
 const io = new IntersectionObserver(es => es.forEach(x => { if (x.isIntersecting) $$('.secnav a').forEach(a => a.classList.toggle('act', a.dataset.sec === x.target.id)); }), { rootMargin: '-40% 0px -55% 0px' });
 $$('#bk .card').forEach(c => io.observe(c));
+/* UN/LOCODE look-up on the routing fields (ports / airports / rail), not for trucking street addresses */
+if (window.LocPick) { const F = $('#bk'); [['receipt', 1], ['delivery', 1], ['pol', 0], ['pod', 0], ['pre_from', 1], ['on_to', 1]].forEach(([k, inland]) => F?.elements[k] && LocPick.attach(F.elements[k], { kind: () => {
+  const m = MGL.getMode(); if (m === 'TRUCK') return inland ? null : { kind: 'any', country: 'US' }; return inland ? 'any' : m === 'AIR' ? 'air' : 'port'; } })); }
 (async function boot() {
   if (apiOn()) { await syncFromServer(true); MGL.setCustomCarriers(allCustom()); MGL.rerenderCarriers(); }
   const hand = LS.get('mgl_draft', null);           // hand-off from the Freight Quotation module

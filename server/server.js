@@ -142,6 +142,21 @@ app.get('/api/quotations/:ref', wrap(async (req, res) => {
   res.json({ ref: req.params.ref, version: r.rows[0].version, record: r.rows[0].payload });
 }));
 
+/* Location look-up (UN/LOCODE): ?q=miami&kind=port|rail|air|inland|any&country=US */
+app.get('/api/locations', wrap(async (req, res) => {
+  const raw = String(req.query.q || '').trim().slice(0, 60), kind = String(req.query.kind || 'any');
+  if (raw.length < 2) return res.json({ items: [] });
+  let words = raw.split(/[\s,()]+/).filter(Boolean), cc = /^[A-Za-z]{2}$/.test(req.query.country || '') ? String(req.query.country).toUpperCase() : null;
+  const code = /^[A-Za-z]{2}\s?[A-Za-z0-9]{3}$/.test(raw) ? raw.replace(/\s/, '').toUpperCase() : null;
+  if (!cc && words.length > 1 && /^[A-Za-z]{2}$/.test(words[words.length - 1])) { cc = words.pop().toUpperCase(); }   // "miami us"
+  const name = words.join(' ').toLowerCase().replace(/[%_\\]/g, '');
+  const kf = { port: 'is_port', rail: 'is_rail', air: 'is_airport', inland: '(is_rail OR is_port)' }[kind] || 'true';
+  const r = await pool.query(`SELECT unlocode, name, country_code, subdivision, is_port, is_rail, is_airport FROM mgl.v_location
+    WHERE ${kf} AND ($3::text IS NULL OR country_code = $3) AND (unlocode = $1 OR lower(name) LIKE $2 || '%' OR lower(name) LIKE '%' || $2 || '%' OR ($3 IS NOT NULL AND unlocode LIKE $3 || upper($2) || '%'))
+    ORDER BY (unlocode = $1) DESC, (lower(name) = $2) DESC, (lower(name) LIKE $2 || '%') DESC, n_functions DESC, (country_code = 'US') DESC, (location_status IN ('AI','AF','AC','AA','AS')) DESC, length(name), name
+    LIMIT 12`, [code, name || '~~', cc]);
+  res.json({ items: r.rows });
+}));
 app.get('/api/register', wrap(async (req, res) => {
   const r = await pool.query('SELECT * FROM mgl.v_quotation_register ORDER BY mgl_ref DESC LIMIT 5000');
   res.json({ items: r.rows });
@@ -947,11 +962,29 @@ app.post('/api/ai', wrap(async (req, res) => {
 
 /* start-up: (optional) migrate, check the security role, first admin, (optional) demo data — once per process */
 let READY = null;
+/* UN/LOCODE reference data: loaded once from sql/data when the tables are empty (or a newer edition file is added) */
+async function loadLocations() {
+  const dir = path.join(__dirname, 'sql', 'data'); if (!fs.existsSync(dir)) return;
+  const files = fs.readdirSync(dir).filter(f => /^unlocode_.*\.sql$/.test(f)).sort(); if (!files.length) return;
+  const want = files.join(','), r = await pool.sys("SELECT value->>'files' AS f FROM mgl.app_setting WHERE key = 'unlocode_loaded'");
+  const n = (await pool.sys('SELECT count(*)::int AS n FROM public.unlocode_maritime_locations')).rows[0].n;
+  if (r.rows[0]?.f === want && n > 0) return;
+  const c = await pool.connect();
+  try {
+    await c.query('SELECT pg_advisory_lock(7342006)');
+    const again = await c.query("SELECT value->>'files' AS f FROM mgl.app_setting WHERE key = 'unlocode_loaded'");
+    if (again.rows[0]?.f === want && (await c.query('SELECT 1 FROM public.unlocode_maritime_locations LIMIT 1')).rowCount) return;
+    for (const f of files) { console.log('UN/LOCODE: loading', f); await c.query(fs.readFileSync(path.join(dir, f), 'utf8')); }
+    await c.query(`INSERT INTO mgl.app_setting (key, value) VALUES ('unlocode_loaded', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify({ files: want, at: new Date().toISOString() })]);
+    console.log('UN/LOCODE: ready');
+  } finally { await c.query('SELECT pg_advisory_unlock(7342006)').catch(() => {}); c.release(); }
+}
 app.ready = () => READY || (READY = (async () => {
   if (process.env.AUTO_MIGRATE === '1') await migrate(true);
   if (!(await require('./auth').checkDbRole(pool))) throw new Error('Database role mgl_rls is missing or not granted to the API user — run `npm run migrate` (needs CREATEROLE) or ask the DBA:  CREATE ROLE mgl_rls NOLOGIN; GRANT mgl_rls TO <api user>;');
   const made = await require('./auth').ensureAdmin(pool, process.env.ADMIN_EMAIL, process.env.ADMIN_NAME, process.env.ADMIN_PASSWORD).catch(e => { console.error(e.message); return null; });
   if (made) console.log('Created first Management user ' + made + ' — remove ADMIN_PASSWORD from .env now');
+  await loadLocations().catch(e => console.error('UN/LOCODE load:', e.message));
   if (process.env.DEMO_SEED === '1') await require('./demo-seed').seed(app, pool).catch(e => console.error('Demo data:', e.message));
   if (process.env.DEMO_SEED === '1') await require('./demo-seed').seedBulk(app, pool).catch(e => console.error('Demo data (bulk):', e.message));
   if (process.env.DEMO_SEED === '1') await require('./demo-seed').seedCrm(app, pool).catch(e => console.error('Demo data (CRM):', e.message));

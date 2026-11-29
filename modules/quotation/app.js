@@ -773,7 +773,7 @@ function healthCheck() {
   if (q.mode === 'OOG' && !q.dims) add('w', 'OOG needs cargo dimensions — carriers will not confirm without them', 'quote.dims');
   if (q.dg && !(q.imo && q.un)) add('e', 'DG ticked but IMO class / UN number missing', 'quote.imo');
   if (!q.dg && /lithium|batter|paint|perfume|aerosol|chemical|resin|adhesive|fuel|solvent|gas cylinder/i.test(q.commodity || '')) add('w', `"${q.commodity}" may be dangerous goods — confirm with the shipper (MSDS)`, 'quote.dg');
-  const US = /\b(us|usa|united states|miami|everglades|houston|savannah|new york|newark|charleston|jacksonville|baltimore|norfolk|los angeles|long beach|oakland|seattle|tacoma|new orleans|mobile|tampa|jfk|mia|lax|ord|atl|iah|dfw)\b/i;
+  const US = /\b(us|usa|united states|miami|everglades|houston|savannah|new york|newark|charleston|jacksonville|baltimore|norfolk|los angeles|long beach|oakland|seattle|tacoma|new orleans|mobile|tampa|jfk|mia|lax|ord|atl|iah|dfw)\b|\(US[A-Z0-9]{3}\)/i;
   const tr = isTruck(q), imp = isImp(q), hasC = c => q.charges.some(r => r.code === c);
   const usExport = !tr && !imp && US.test(q.pol || ''), usImport = imp && US.test(q.pod || '');
   if (!tr && imp && US.test(q.pol || '') && !US.test(q.pod || '')) add('w', 'Marked as Import but the origin looks like a US port — should this be Export?', 'quote.pol');
@@ -1054,6 +1054,14 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal()
 /* ======================= boot ======================= */
 $('#carrierlist').innerHTML = CARRIERS.map(c => `<option value="${esc(c)}">`).join('');
 renderSettings();
+/* UN/LOCODE look-up on the routing fields: sea ports for ocean modes, airports for air, US locations for trucking pick-up / delivery */
+function locKind(k) {
+  const q = R?.quote; if (!q || !apiOn()) return null;
+  if (isTruck(q)) return k === 'pol' || k === 'pod' ? { kind: 'any', country: 'US' } : null;
+  if (k === 'pol' || k === 'pod' || k === 'via') return q.mode === 'AIR' ? 'air' : 'port';
+  return 'any';
+}
+if (window.LocPick) ['receipt', 'pol', 'pod', 'delivery', 'via'].forEach(k => LocPick.attach($(`[data-b="quote.${k}"]`), { kind: () => locKind(k) }));
 (async function boot() {
   if (apiOn()) await syncFromServer(true);
   const last = LS.get('mgl_last', null);
