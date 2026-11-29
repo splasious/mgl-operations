@@ -34,41 +34,58 @@ const owners = () => String(S.owners || '').split(/[,;]/).map(s => s.trim()).fil
 const apiOn = () => S.storage?.mode === 'api' && !!(S.storage.url || '').trim();
 const apiBase = () => (S.storage.url || '').trim().replace(/\/+$/, '').replace(/\/api$/, '');
 function hdrs(auth) { const h = { 'Content-Type': 'application/json' }; if (apiOn() && S.storage.key) h['X-API-Key'] = S.storage.key; if (S.storage.user) h['X-User'] = S.storage.user; if (auth) h.Authorization = auth; return h; }
+let UNLOADING = false;
 async function api(method, path, body) {
-  const r = await fetch(apiBase() + '/api' + path, { method, headers: hdrs(), body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(apiBase() + '/api' + path, { method, headers: hdrs(), body: body ? JSON.stringify(body) : undefined, keepalive: UNLOADING && !!body && JSON.stringify(body).length < 60000 });
   const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; e.data = j; throw e; } return j;
 }
 const aiEndpoint = () => (S.ai.endpoint || '').trim() || (apiOn() ? apiBase() + '/api/ai' : '');
 const aiOn = () => !!aiEndpoint();
 async function aiCall(task, payload) { const r = await fetch(aiEndpoint(), { method: 'POST', headers: hdrs(S.ai.key), body: JSON.stringify({ task, app: 'MGL CRM', payload }) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'AI endpoint returned ' + r.status); return j; }
 function persist() { LS.set('mgl_crm_orgs', ORGS); LS.set('mgl_crm_versions', VERS); LS.set('mgl_crm_pending', [...PENDING]); }
+const EDITS = {};   // id -> edit counter, so an edit made while a save is in flight is not marked saved
+let EDITED_DURING = false;
+function saveBtn() { const b = $('#o-save'); if (!b) return; const busy = !!saveT || (cur && PENDING.has(cur.id));
+  b.disabled = !busy && online !== false; b.className = 'btn ' + (busy || online === false ? 'btn-p' : '');
+  b.textContent = online === false && cur && PENDING.has(cur.id) ? '⟳ Retry save' : busy ? (flushing ? 'Saving…' : '💾 Save') : '✓ Saved'; }
 function setStatus() {
-  const el = $('#saved'), tm = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  saveBtn(); const el = $('#saved'), tm = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   el.innerHTML = !apiOn() ? `<b>●</b> Saved in this browser ${tm}` : online === false ? `<b style="color:var(--danger)">●</b> Server offline${PENDING.size ? ` — ${PENDING.size} waiting` : ''}` : PENDING.size ? `<b style="color:#F79009">●</b> Syncing ${PENDING.size}…` : `<b>●</b> Saved to PostgreSQL ${tm}`;
 }
 function localCode() { let n = LS.get('mgl_crm_seq', 0) + 1; const used = new Set(Object.values(ORGS).map(o => o.code)); while (used.has('ORG-' + String(n).padStart(6, '0'))) n++; LS.set('mgl_crm_seq', n); return 'ORG-' + String(n).padStart(6, '0'); }
-function touch(o) { o.updated = new Date().toISOString(); ORGS[o.id] = o; if (apiOn()) PENDING.add(o.id); }
+function touch(o) { o.updated = new Date().toISOString(); ORGS[o.id] = o; EDITS[o.id] = (EDITS[o.id] || 0) + 1; if (flushing) EDITED_DURING = true; if (apiOn()) PENDING.add(o.id); }
 function save(now) {
-  clearTimeout(saveT);
-  const go = () => { if (cur) touch(cur); persist(); setStatus(); if (apiOn()) flush(); };
-  now ? go() : (saveT = setTimeout(go, 500));
+  clearTimeout(saveT); saveT = null;
+  const go = () => { saveT = null; if (cur) touch(cur); persist(); setStatus(); if (apiOn()) flush(); };
+  if (now) go(); else { saveT = setTimeout(go, 500); saveBtn(); }
 }
+/* explicit Save (button / Ctrl+S) and save-on-leave: nothing typed is lost */
+async function saveNow() { if (document.activeElement?.matches?.('input,textarea,select')) document.activeElement.dispatchEvent(new Event('change', { bubbles: true }));
+  if (saveT) { clearTimeout(saveT); saveT = null; if (cur) touch(cur); persist(); }
+  if (!apiOn()) { setStatus(); toast('Saved in this browser', 'ok'); return true; }
+  if (flushing) await new Promise(r => { const t = setInterval(() => { if (!flushing) { clearInterval(t); r(); } }, 100); });
+  await flush(); if (cur && PENDING.has(cur.id) && online !== false) await flush();
+  const ok = !(cur && PENDING.has(cur.id)); setStatus(); toast(ok ? `Saved to CRM${cur?.code ? ' — ' + cur.code : ''}` : 'Not saved yet — server offline; it will retry automatically', ok ? 'ok' : 'err'); return ok; }
+function flushOnLeave() { if (saveT) { clearTimeout(saveT); saveT = null; if (cur) touch(cur); } persist(); if (apiOn() && PENDING.size) { UNLOADING = true; flush(); } }
+window.addEventListener('pagehide', flushOnLeave);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushOnLeave(); });
+window.addEventListener('beforeunload', e => { if (saveT || (apiOn() && PENDING.size)) { flushOnLeave(); e.preventDefault(); e.returnValue = ''; } });
 async function flush(force = false) {
   if (!apiOn() || flushing || !PENDING.size) return;
-  flushing = true; clearTimeout(flushT);
+  flushing = true; EDITED_DURING = false; clearTimeout(flushT);
   try {
     const ids = [...PENDING];
     for (let i = 0; i < ids.length; i += 200) {
-      const chunk = ids.slice(i, i + 200).map(id => ORGS[id]).filter(Boolean);
+      const chunk = ids.slice(i, i + 200).map(id => ORGS[id]).filter(Boolean), sent = Object.fromEntries(chunk.map(o => [o.id, EDITS[o.id] || 0]));
       if (!chunk.length) { ids.slice(i, i + 200).forEach(id => PENDING.delete(id)); continue; }
       try {
         const r = await api('POST', '/crm/orgs/bulk', { records: chunk, versions: Object.fromEntries(chunk.map(o => [o.id, VERS[o.id] ?? null])), force });
         (r.results || []).forEach(x => { if (x.conflict) { PENDING.delete(x.id); toast(`${ORGS[x.id]?.name || x.id} was changed by someone else — reloaded the server version`, 'err'); if (x.record) ORGS[x.id] = x.record; VERS[x.id] = x.version; if (cur?.id === x.id) { cur = ORGS[x.id]; if (view === 'org') renderOrg(); } return; }
-          VERS[x.id] = x.version; if (x.code && ORGS[x.id] && ORGS[x.id].code !== x.code) { ORGS[x.id].code = x.code; if (cur?.id === x.id) $('#o-code') && ($('#o-code').textContent = x.code); } PENDING.delete(x.id); });
+          VERS[x.id] = x.version; if (x.code && ORGS[x.id] && ORGS[x.id].code !== x.code) { ORGS[x.id].code = x.code; if (cur?.id === x.id) $('#o-code') && ($('#o-code').textContent = x.code); } if ((EDITS[x.id] || 0) === sent[x.id]) PENDING.delete(x.id); });
         online = true;
       } catch (e) { if (e.status && e.status < 500) { chunk.forEach(o => PENDING.delete(o.id)); toast('Server rejected: ' + e.message, 'err'); } else { online = false; break; } }
     }
-  } finally { flushing = false; persist(); setStatus(); if (PENDING.size) flushT = setTimeout(() => flush(), 30000); }
+  } finally { flushing = false; persist(); setStatus(); if (PENDING.size) { if (online !== false && EDITED_DURING) flushT = setTimeout(() => flush(), 300); else flushT = setTimeout(() => flush(), 30000); } }
 }
 async function syncFromServer(quiet) {
   if (!apiOn()) return false;
@@ -218,7 +235,7 @@ function fieldHTML(fd, o) {
 }
 function renderOrg() {
   const o = cur; if (!o) return show('orgs');
-  $('#o-name').textContent = o.name || 'New company'; $('#o-code').textContent = o.code || 'code on save';
+  $('#o-name').textContent = o.name || 'New company'; saveBtn(); $('#o-code').textContent = o.code || 'code on save';
   $('#o-pills').innerHTML = (o.types || []).map(t => `<span class="tp">${esc(typeName(t))}</span>`).join('') + ' ' + pill(o.status || '', statusCls(o.status));
   $$('.otab').forEach(b => b.classList.toggle('act', b.dataset.tab === tab));
   $('#t-contacts').textContent = (o.contacts || []).length; $('#t-acts').textContent = (o.acts || []).length;
@@ -549,6 +566,7 @@ document.addEventListener('click', async e => {
     case 'close': closeModal(); break;
     case 'new': { cur = newOrg(); tab = 'profile'; touch(cur); persist(); show('org'); setTimeout(() => $('[data-o=name]')?.focus(), 100); if (apiOn()) flush(); break; }
     case 'show-all': showAll = !showAll; renderOrg(); break;
+    case 'o-save': await saveNow(); break;
     case 'o-archive': if (!confirm2('arch' + o.id, 'Click again to archive this company')) break; o.status = 'Archived'; save(true); renderOrg(); toast('Archived — hidden from lists (filter "Archived" to see it)', 'ok'); break;
     case 'o-delete': if (!confirm2('del' + o.id, 'Click again to delete permanently')) break; delete ORGS[o.id]; PENDING.delete(o.id); persist(); if (apiOn()) { try { await api('DELETE', '/crm/orgs/' + o.id); } catch (x) {} } cur = null; show('orgs'); toast('Company deleted', 'ok'); break;
     case 'c-add': o.contacts = [...(o.contacts || []), { id: uid(), name: '', title: '', dept: '', email: '', phone: '', mobile: '', primary: !(o.contacts || []).length }]; save(); renderOrg(); $('#o-contacts tr:last-child [data-c=name]')?.focus(); break;
@@ -631,7 +649,7 @@ const dz = $('#dropzone');
 ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
 dz.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) loadImportFile(f); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); if (e.key === 'Enter' && e.target.id === 'nl-q') $('[data-act=nl-go]')?.click(); });
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(); return; } if (e.key === 'Escape') closeModal(); if (e.key === 'Enter' && e.target.id === 'nl-q') $('[data-act=nl-go]')?.click(); });
 
 /* ======================= boot ======================= */
 $('#f-type').innerHTML = `<option value="">All types</option><option value="__V">All vendors</option>` + D.TYPES.map(t => `<option value="${t.k}">${esc(t.n)}</option>`).join('');
