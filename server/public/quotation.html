@@ -1185,6 +1185,14 @@ const sailFilled = s => !!(s.vessel || s.voyage || s.etd || s.eta || s.cutoff);
 /* carrier options that have their own charges (option 1 always) */
 function pricedOpts(q) { if (isTruck(q)) return [{ i: 0, carrier: q.carrier }]; const O = Array.isArray(q.options) && q.options.length ? q.options : [{}]; return O.map((o, i) => ({ ...o, i, carrier: i ? o.carrier : (q.carrier || o.carrier) })).filter(o => o.i === 0 || (Array.isArray(o.charges) && totalsOf(o.charges).sell > 0)); }
 const optTotalTxt = (q, i) => { if (!optPriced(q, i)) return q.options?.[i]?.rate ? 'Rate: ' + q.options[i].rate : ''; const t = totalsOf(optCharges(q, i)); return t.sell ? `Total ${money(t.sell, q.currency)}` : ''; };
+/* quote laid out carrier by carrier: each block = one carrier option with its charges and its schedule */
+function quoteBlocks(q) {
+  if (isTruck(q) || !Array.isArray(q.options) || !q.options.length) return [{ i: 0, carrier: q.carrier, sailings: [], arr: q.charges || [], main: true }];
+  return q.options.map((o, i) => ({ ...o, i, main: i === 0, carrier: i ? o.carrier : (q.carrier || o.carrier), sailings: (o.sailings || []).filter(sailFilled), arr: i ? (Array.isArray(o.charges) ? o.charges : null) : (q.charges || []) }))
+    .filter(b => b.main || b.carrier || b.sailings.length || (b.arr && totalsOf(b.arr).sell));
+}
+const blockTitle = b => `Option ${b.i + 1}: ${b.carrier || '—'}${b.main ? ' (proposed)' : ''}`;
+const blockInfo = (q, b) => [b.service, b.transit && `${b.transit} days transit`, b.free_d && `${b.free_d} days free at destination`, b.note].filter(Boolean).join(' · ');
 function schedOpts(q) { const O = Array.isArray(q.options) ? q.options : []; const out = O.map((o, i) => ({ ...o, i, carrier: i === 0 ? (q.carrier || o.carrier) : o.carrier, sailings: (o.sailings || []).filter(sailFilled) })).filter((o, k) => o.sailings.length || (k > 0 && o.carrier)); return out.length && (out.length > 1 || out[0].sailings.length) ? out : []; }
 function renderOpts() {
   const q = R.quote, tr = isTruck(q), air = q.mode === 'AIR', O = optsOf(q);
@@ -1347,8 +1355,7 @@ function docHTML(type = 'quote', rec = R) {
   const kv = (k, v) => v ? `<div><small>${k}</small>${esc(v)}</div>` : '';
   const LL = LB(q), tr = isTruck(q);
   const route = `<div class="kv">${kv(LL.receipt, q.receipt)}${kv(LL.pol, q.pol)}${kv(LL.pod, q.pod)}${kv(LL.delivery, q.delivery)}${kv(LL.carrier, q.carrier)}${tr ? kv('Distance', q.miles && q.miles + ' miles') + kv('Extra stops', q.via) : kv('Routing', q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing)}${kv('Transit time', q.transit && q.transit + ' days (est.)')}${tr ? '' : kv('Frequency', q.frequency)}${kv(tr ? 'Free loading time' : 'Free time origin', q.free_o && q.free_o + ' ' + LL.fu)}${kv(tr ? 'Free unloading time' : 'Free time destination', q.free_d && q.free_d + ' ' + LL.fu)}${kv(tr ? 'Pick-up date' : 'Cargo ready', fmtD(q.ready))}${kv('Rate type', q.rate_type)}</div>`;
-  const SO = tr ? [] : schedOpts(q), airS = q.mode === 'AIR';
-  const sched = SO.length ? `<div style="font-weight:700;margin:4px 0 6px">${airS ? 'Airline options &amp; flight schedule' : 'Carrier options &amp; sailing schedule'}</div><table class="sched"><thead><tr><th>${airS ? 'Flight' : 'Vessel / voyage'}</th><th>Cut-off</th><th>ETD</th><th>ETA</th><th class="n">Transit</th></tr></thead><tbody>${SO.map(o => `<tr class="oh"><td colspan="5">Option ${o.i + 1}${o.i ? '' : ' (proposed)'}: ${esc(o.carrier || '—')}${o.service ? ' · ' + esc(o.service) : ''}${o.transit ? ' · ' + esc(o.transit) + ' days' : ''}${o.free_d ? ' · ' + esc(o.free_d) + ' days free at destination' : ''}${optTotalTxt(q, o.i) ? ' · ' + esc(optTotalTxt(q, o.i)) : ''}${o.note ? ' · ' + esc(o.note) : ''}</td></tr>` + o.sailings.map(s => `<tr><td>${esc([s.vessel, s.voyage].filter(Boolean).join(' / ') || '—')}</td><td>${esc(fmtD(s.cutoff) || '')}</td><td>${esc(fmtD(s.etd) || '')}</td><td>${esc(fmtD(s.eta) || '')}</td><td class="n">${sailDays(s) != null ? sailDays(s) + ' days' : ''}</td></tr>`).join('')).join('')}</tbody></table>` : '';
+  const airS = q.mode === 'AIR';
   const chgTable = (arr, title) => { const tt = totalsOf(arr, rec); let rows = '';
     for (const s of ['O', 'F', 'D']) {
       const L = arr.filter(r => r.sec === s && num(r.sell)); if (!L.length) continue;
@@ -1356,10 +1363,12 @@ function docHTML(type = 'quote', rec = R) {
         `<tr class="st"><td colspan="4" class="n">Subtotal</td><td class="n">${money(tt[s].sell, qc)}</td></tr>`;
     }
     return `${title ? `<div style="font-weight:700;margin:10px 0 6px">${title}</div>` : ''}<table><thead><tr><th>Charge</th><th>Basis</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount (${qc})</th></tr></thead><tbody>${rows}<tr class="gt"><td colspan="4" class="n">TOTAL (${qc})${title ? ' — ' + title.replace(/^Charges — /, '') : ''}</td><td class="n">${money(tt.sell, qc)}</td></tr></tbody></table>`; };
-  const PO = pricedOpts(q);
-  const charges = PO.length > 1 ? PO.map(o => chgTable(optCharges(q, o.i), `Charges — Option ${o.i + 1}: ${esc(o.carrier || '—')}${o.i ? '' : ' (proposed)'}`)).join('') : chgTable(q.charges, '');
+  const BL = quoteBlocks(q), multi = BL.length > 1 || BL.some(b => b.sailings.length);
+  const schedTable = b => b.sailings.length ? `<div style="font-weight:600;margin:8px 0 4px;color:#475467">${airS ? 'Flight schedule' : 'Sailing schedule'} — ${esc(b.carrier || '')}</div><table class="sched"><thead><tr><th>${airS ? 'Flight' : 'Vessel / voyage'}</th><th>Cut-off</th><th>ETD</th><th>ETA</th><th class="n">Transit</th></tr></thead><tbody>${b.sailings.map(sl => `<tr><td>${esc([sl.vessel, sl.voyage].filter(Boolean).join(' / ') || '—')}</td><td>${esc(fmtD(sl.cutoff) || '')}</td><td>${esc(fmtD(sl.etd) || '')}</td><td>${esc(fmtD(sl.eta) || '')}</td><td class="n">${sailDays(sl) != null ? sailDays(sl) + ' days' : ''}</td></tr>`).join('')}</tbody></table>` : '';
+  const charges = !multi ? chgTable(q.charges, '') : BL.map(b => { const tt = b.arr ? totalsOf(b.arr, rec) : null;
+    return `<div style="margin:14px 0 6px;padding:8px 12px;border-radius:6px;background:${b.main ? '#005AAA' : '#0F1E3D'};color:#fff;display:flex;justify-content:space-between;gap:12px;font-weight:700"><span>${esc(blockTitle(b))}</span><span>${tt && tt.sell ? 'Total ' + money(tt.sell, qc) : 'Rate on request'}</span></div>${blockInfo(q, b) ? `<div style="font-size:12px;color:#475467;margin:0 0 6px">${esc(blockInfo(q, b))}</div>` : ''}${tt && tt.sell ? chgTable(b.arr, '') : ''}${schedTable(b)}`; }).join('');
   const terms = (q.terms || []).filter(x => x.on && x.t.trim());
-  return `<div class="qdoc">${head}${parties}${route}${sched}${charges}
+  return `<div class="qdoc">${head}${parties}${route}${charges}
 ${q.notes ? `<div class="box" style="margin-bottom:12px"><h4>Notes</h4>${esc(q.notes).replace(/\n/g, '<br>')}</div>` : ''}
 ${terms.length ? `<div><b>Terms &amp; conditions</b><ol>${terms.map(x => `<li>${esc(x.t)}</li>`).join('')}</ol></div>` : ''}
 <p style="margin-top:12px">To confirm, reply quoting <b class="mono">${qno(rec)}</b> with your ${isTruck(q) ? "pick-up date and address" : "cargo ready date"}. Payment terms: ${esc(c.terms || 'as agreed')}.</p>
@@ -1376,16 +1385,15 @@ function plainQuote(short) {
   L.push(`• Service: ${[q.scope, q.carrier, q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing].filter(Boolean).join(' · ')}`);
   if (q.transit) L.push(`• Transit time: approx. ${q.transit} days${q.frequency ? ' · ' + q.frequency + ' service' : ''}`);
   const fu = LB(q).fu; if (q.free_o || q.free_d) L.push(`• Free time: ${[q.free_o && `${q.free_o} ${fu} ${isTruck(q) ? 'loading' : 'origin'}`, q.free_d && `${q.free_d} ${fu} ${isTruck(q) ? 'unloading' : 'destination'}`].filter(Boolean).join(' / ')}`);
-  const SO = isTruck(q) ? [] : schedOpts(q);
-  if (SO.length) { L.push('', q.mode === 'AIR' ? 'Airline options & flights:' : 'Carrier options & sailings:');
-    SO.forEach(o => { L.push(`  Option ${o.i + 1}${o.i ? '' : ' (proposed)'}: ${[o.carrier || '—', o.service, o.transit && o.transit + ' days transit', optTotalTxt(q, o.i), o.note].filter(Boolean).join(' · ')}`);
-      o.sailings.forEach((s, k) => L.push(`    ${k + 1}) ${[s.vessel, s.voyage].filter(Boolean).join(' / ') || 'TBA'}${s.cutoff ? ' — cut-off ' + fmtD(s.cutoff) : ''}${s.etd ? ' — ETD ' + fmtD(s.etd) : ''}${s.eta ? ' — ETA ' + fmtD(s.eta) : ''}${sailDays(s) != null ? ` (${sailDays(s)} days)` : ''}`)); }); L.push(''); }
   L.push(`• Total${pricedOpts(q).length > 1 ? ` (option 1 — ${q.carrier || 'proposed'})` : ''}: ${money(t.sell, qc)}`, `• Valid until: ${fmtD(q.valid)}`);
+  const BL = quoteBlocks(q), multi = BL.length > 1 || BL.some(b => b.sailings.length);
+  if (multi) L.push('', BL.length > 1 ? 'Carrier options:' : 'Rates & schedule:');
+  BL.forEach(b => { if (!multi && short) return; const tt = b.arr ? totalsOf(b.arr) : null;
+    if (multi) { L.push('', `${blockTitle(b).toUpperCase()} — ${tt && tt.sell ? 'TOTAL ' + money(tt.sell, qc) : 'RATE ON REQUEST'}`); if (blockInfo(q, b)) L.push(`  ${blockInfo(q, b)}`); }
+    if (!short && tt && tt.sell) { if (!multi) L.push('', 'Charges:'); for (const sc of ['O', 'F', 'D']) { const rows = b.arr.filter(r => r.sec === sc && num(r.sell)); if (!rows.length) continue; L.push(`  ${secN(sc, q)}`); rows.forEach(r => { const a = lineAmt(r); L.push(`   - ${r.desc || r.code}: ${a.qty} x ${money(num(r.sell), r.cur)} ${r.basis.toLowerCase()} = ${money(a.sell, qc)}`); }); } }
+    if (b.sailings.length) { L.push(`  ${q.mode === 'AIR' ? 'Flights' : 'Sailings'}:`); b.sailings.forEach((sl, k) => L.push(`   ${k + 1}) ${[sl.vessel, sl.voyage].filter(Boolean).join(' / ') || 'TBA'}${sl.cutoff ? ' — cut-off ' + fmtD(sl.cutoff) : ''}${sl.etd ? ' — ETD ' + fmtD(sl.etd) : ''}${sl.eta ? ' — ETA ' + fmtD(sl.eta) : ''}${sailDays(sl) != null ? ` (${sailDays(sl)} days)` : ''}`)); }
+  });
   if (!short) {
-    L.push('', 'Charges:');
-    const PO = pricedOpts(q);
-    PO.forEach(o => { const arr = optCharges(q, o.i), tt = totalsOf(arr); if (PO.length > 1) L.push(`  Option ${o.i + 1}: ${o.carrier || '—'}${o.i ? '' : ' (proposed)'} — total ${money(tt.sell, qc)}`);
-      for (const s of ['O', 'F', 'D']) { const rows = arr.filter(r => r.sec === s && num(r.sell)); if (!rows.length) continue; L.push(`  ${PO.length > 1 ? '  ' : ''}${secN(s, q)}`); rows.forEach(r => { const a = lineAmt(r); L.push(`   ${PO.length > 1 ? '  ' : ''}- ${r.desc || r.code}: ${a.qty} x ${money(num(r.sell), r.cur)} ${r.basis.toLowerCase()} = ${money(a.sell, qc)}`); }); } });
     const tr = q.terms.filter(x => x.on).map(x => x.t); if (tr.length) { L.push('', 'Terms:'); tr.forEach((x, i) => L.push(`  ${i + 1}. ${x}`)); }
   }
   if (q.notes) L.push('', q.notes);
@@ -1445,43 +1453,46 @@ function buildPDF(rec = R) {
     kv.slice(k, k + 4).forEach(([lab, val], j) => { font('bold', 7, GREY); T(lab.toUpperCase(), M + j * cw, y); font('normal', 9, NAVY); T(doc.splitTextToSize(pdfTxt(val), cw - 8)[0], M + j * cw, y + 12); });
     y += 28;
   }
-  // --- carrier options & sailing schedule
-  const SO = tr ? [] : schedOpts(q);
-  if (SO.length) {
-    ensure(60); font('bold', 9.5, NAVY); T(q.mode === 'AIR' ? 'Airline options & flight schedule' : 'Carrier options & sailing schedule', M, y + 6); y += 10;
-    const sb = [];
-    SO.forEach(o => { sb.push([{ content: pdfTxt(`Option ${o.i + 1}${o.i ? '' : ' (proposed)'}: ${[o.carrier || '-', o.service, o.transit && o.transit + ' days', o.free_d && o.free_d + ' days free at destination', optTotalTxt(q, o.i), o.note].filter(Boolean).join('  ·  ')}`), colSpan: 5, styles: { fillColor: SOFT, fontStyle: 'bold', textColor: NAVY } }]);
-      o.sailings.forEach(s => sb.push([pdfTxt([s.vessel, s.voyage].filter(Boolean).join(' / ') || '-'), fmtD(s.cutoff) || '', fmtD(s.etd) || '', fmtD(s.eta) || '', sailDays(s) != null ? sailDays(s) + ' days' : ''])); });
-    doc.autoTable({ startY: y, margin: { left: M, right: M, bottom: 60 }, theme: 'plain', head: [[q.mode === 'AIR' ? 'Flight' : 'Vessel / voyage', 'Cut-off', 'ETD', 'ETA', 'Transit']], body: sb,
-      styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 4, bottom: 4, left: 6, right: 6 }, textColor: NAVY, lineColor: LINE, lineWidth: { bottom: 0.5 } },
-      headStyles: { fillColor: NAVY, textColor: 255, fontStyle: 'bold', fontSize: 8, lineWidth: 0 }, columnStyles: { 1: { cellWidth: 78 }, 2: { cellWidth: 78 }, 3: { cellWidth: 78 }, 4: { cellWidth: 60, halign: 'right' } },
-      didParseCell: d => { if (d.section === 'head' && d.column.index === 4) d.cell.styles.halign = 'right'; } });
-    y = doc.lastAutoTable.finalY + 12;
-  }
-  // --- charges table(s): one per carrier option that has its own charges
-  const PO = pricedOpts(q), multi = PO.length > 1;
-  PO.forEach((o, n) => {
-    const arr = optCharges(q, o.i), tt = totalsOf(arr, rec), body = [];
+  // --- carrier by carrier: option header, its charges, then its sailing schedule
+  const BL = quoteBlocks(q), multi = BL.length > 1 || BL.some(b => b.sailings.length), PO = BL.filter(b => b.arr);
+  const chgPDF = (arr, ttl) => { const tt = totalsOf(arr, rec), body = [];
     for (const sc of ['O', 'F', 'D']) {
       const rows = arr.filter(r => r.sec === sc && num(r.sell)); if (!rows.length) continue;
       body.push([{ content: pdfTxt(secN(sc, q)), colSpan: 5, styles: { fillColor: SOFT, fontStyle: 'bold', textColor: NAVY } }]);
       rows.forEach(r => { const a = lineAmt(r, rec); body.push([pdfTxt(r.desc || CCM[r.code]?.name || r.code), r.basis, String(a.qty), (r.cur !== qc ? r.cur + ' ' : '') + nfmt(num(r.sell)), nfmt(a.sell)]); });
       body.push([{ content: 'Subtotal', colSpan: 4, styles: { halign: 'right', fontStyle: 'bold' } }, { content: nfmt(tt[sc].sell), styles: { fontStyle: 'bold' } }]);
     }
-    const ttl = `Option ${o.i + 1}: ${o.carrier || '-'}${o.i ? '' : ' (proposed)'}`;
-    if (multi) { ensure(70); font('bold', 9.5, NAVY); T(pdfTxt('Charges — ' + ttl), M, y + 6); y += 8; }
-    doc.autoTable({
-      startY: y + 4, margin: { left: M, right: M, bottom: 60 }, theme: 'plain',
+    doc.autoTable({ startY: y, margin: { left: M, right: M, bottom: 60 }, theme: 'plain',
       head: [['Charge', 'Basis', 'Qty', 'Rate', `Amount (${qc})`]], body,
-      foot: [[{ content: pdfTxt(`TOTAL (${qc})${multi ? ' — ' + ttl : ''}`), colSpan: 4, styles: { halign: 'right' } }, nfmt(tt.sell)]], showFoot: 'lastPage',
+      foot: [[{ content: pdfTxt(`TOTAL (${qc})${ttl ? ' — ' + ttl : ''}`), colSpan: 4, styles: { halign: 'right' } }, nfmt(tt.sell)]], showFoot: 'lastPage',
       styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 5, bottom: 5, left: 6, right: 6 }, textColor: NAVY, lineColor: LINE, lineWidth: { bottom: 0.5 } },
-      headStyles: { fillColor: n ? NAVY : BLUE, textColor: 255, fontStyle: 'bold', fontSize: 8.5, lineWidth: 0 },
-      footStyles: { fillColor: [230, 239, 248], textColor: NAVY, fontStyle: 'bold', fontSize: multi ? 10 : 11, lineWidth: 0 },
+      headStyles: { fillColor: BLUE, textColor: 255, fontStyle: 'bold', fontSize: 8.5, lineWidth: 0 },
+      footStyles: { fillColor: [230, 239, 248], textColor: NAVY, fontStyle: 'bold', fontSize: ttl ? 10 : 11, lineWidth: 0 },
       columnStyles: { 0: { cellWidth: 'auto' }, 1: { cellWidth: 92 }, 2: { cellWidth: 46, halign: 'right' }, 3: { cellWidth: 92, halign: 'right' }, 4: { cellWidth: 96, halign: 'right' } },
-      didParseCell: d => { if (d.section === 'head' && d.column.index >= 2) d.cell.styles.halign = 'right'; if (d.section === 'foot' && d.column.index === 4) d.cell.styles.halign = 'right'; }
-    });
-    y = doc.lastAutoTable.finalY + (multi ? 14 : 16);
+      didParseCell: d => { if (d.section === 'head' && d.column.index >= 2) d.cell.styles.halign = 'right'; if (d.section === 'foot' && d.column.index === 4) d.cell.styles.halign = 'right'; } });
+    y = doc.lastAutoTable.finalY + 8; };
+  const schedPDF = b => {
+    ensure(50); font('bold', 8.5, GREY); T(`${q.mode === 'AIR' ? 'FLIGHT' : 'SAILING'} SCHEDULE — ${String(b.carrier || '').toUpperCase()}`, M, y + 6); y += 10;
+    doc.autoTable({ startY: y, margin: { left: M, right: M, bottom: 60 }, theme: 'plain', head: [[q.mode === 'AIR' ? 'Flight' : 'Vessel / voyage', 'Cut-off', 'ETD', 'ETA', 'Transit']],
+      body: b.sailings.map(sl => [pdfTxt([sl.vessel, sl.voyage].filter(Boolean).join(' / ') || '-'), fmtD(sl.cutoff) || '', fmtD(sl.etd) || '', fmtD(sl.eta) || '', sailDays(sl) != null ? sailDays(sl) + ' days' : '']),
+      styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 4, bottom: 4, left: 6, right: 6 }, textColor: NAVY, lineColor: LINE, lineWidth: { bottom: 0.5 } },
+      headStyles: { fillColor: [230, 239, 248], textColor: NAVY, fontStyle: 'bold', fontSize: 8, lineWidth: 0 }, columnStyles: { 1: { cellWidth: 78 }, 2: { cellWidth: 78 }, 3: { cellWidth: 78 }, 4: { cellWidth: 60, halign: 'right' } },
+      didParseCell: d => { if (d.section === 'head' && d.column.index === 4) d.cell.styles.halign = 'right'; } });
+    y = doc.lastAutoTable.finalY + 8; };
+  y += 4;
+  if (!multi) chgPDF(q.charges, '');
+  else BL.forEach(b => {
+    const tt = b.arr ? totalsOf(b.arr, rec) : null, info = blockInfo(q, b);
+    ensure(info ? 96 : 84);
+    doc.setFillColor(...(b.main ? BLUE : NAVY)); doc.roundedRect(M, y, W - 2 * M, 22, 3, 3, 'F');
+    font('bold', 10, [255, 255, 255]); T(blockTitle(b).toUpperCase(), M + 10, y + 14.5);
+    T(tt && tt.sell ? `TOTAL ${qc} ${nfmt(tt.sell)}` : 'RATE ON REQUEST', W - M - 10, y + 14.5, { align: 'right' }); y += 22;
+    if (info) { font('normal', 8.5, GREY); const ln = doc.splitTextToSize(pdfTxt(info), W - 2 * M - 12)[0]; T(ln, M + 2, y + 12); y += 18; } else y += 6;
+    if (tt && tt.sell) chgPDF(b.arr, `Option ${b.i + 1}: ${b.carrier || '-'}`);
+    if (b.sailings.length) schedPDF(b);
+    y += 8;
   });
+  y += 4;
   const curs = [...new Set(PO.flatMap(o => optCharges(q, o.i)).filter(r => num(r.sell) && r.cur !== qc).map(r => r.cur))];
   if (curs.length) { font('italic', 7.5, GREY); T(`Converted to ${qc} at: ${curs.map(cu => `1 ${cu} = ${r2(fx(cu) / fx(qc) * 10000) / 10000} ${qc}`).join(', ')}`, M, y - 2); y += 14; }
   // --- notes
