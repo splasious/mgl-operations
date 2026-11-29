@@ -240,9 +240,13 @@ const fx = c => num(S.fx[c]) || 1;
 const effQty = (row, rec = R) => String(row.qty ?? '').trim() !== '' ? num(row.qty) : autoQty(row.basis, rec);
 const conv = (v, from, to) => v * fx(from) / fx(to);
 function lineAmt(row, rec = R) { const q = effQty(row, rec), qc = rec.quote.currency; return { sell: r2(q * conv(num(row.sell), row.cur, qc)), buy: r2(q * conv(num(row.buy), row.cur, qc)), qty: q }; }
-function totals(rec = R) {
+function totals(rec = R) { return totalsOf(rec.quote.charges, rec); }
+/* charges of carrier option i (0 = proposed = quote charges) */
+const optCharges = (q, i) => i > 0 ? (q.options?.[i]?.charges || []) : (q.charges || []);
+const optPriced = (q, i) => i === 0 || Array.isArray(q.options?.[i]?.charges);
+function totalsOf(arr, rec = R) {
   const t = { O: { sell: 0, buy: 0 }, F: { sell: 0, buy: 0 }, D: { sell: 0, buy: 0 }, sell: 0, buy: 0 };
-  (rec.quote.charges || []).forEach(r => { const a = lineAmt(r, rec); t[r.sec].sell += a.sell; t[r.sec].buy += a.buy; t.sell += a.sell; t.buy += a.buy; });
+  (arr || []).forEach(r => { const a = lineAmt(r, rec); t[r.sec].sell += a.sell; t[r.sec].buy += a.buy; t.sell += a.sell; t.buy += a.buy; });
   t.sell = r2(t.sell); t.buy = r2(t.buy); t.profit = r2(t.sell - t.buy); t.margin = t.sell ? r2(t.profit / t.sell * 100) : 0; return t;
 }
 const qno = (rec = R) => `${rec.ref}-Q${rec.quote.rev || 1}`;
@@ -307,6 +311,9 @@ function optsOf(q) {
 const sailDays = s => s.etd && s.eta ? Math.round((new Date(s.eta) - new Date(s.etd)) / 864e5) : null;
 const sailFilled = s => !!(s.vessel || s.voyage || s.etd || s.eta || s.cutoff);
 /* options worth printing: the proposed one if it has sailings, plus every alternative with a carrier or sailing */
+/* carrier options that have their own charges (option 1 always) */
+function pricedOpts(q) { if (isTruck(q)) return [{ i: 0, carrier: q.carrier }]; const O = Array.isArray(q.options) && q.options.length ? q.options : [{}]; return O.map((o, i) => ({ ...o, i, carrier: i ? o.carrier : (q.carrier || o.carrier) })).filter(o => o.i === 0 || (Array.isArray(o.charges) && totalsOf(o.charges).sell > 0)); }
+const optTotalTxt = (q, i) => { if (!optPriced(q, i)) return q.options?.[i]?.rate ? 'Rate: ' + q.options[i].rate : ''; const t = totalsOf(optCharges(q, i)); return t.sell ? `Total ${money(t.sell, q.currency)}` : ''; };
 function schedOpts(q) { const O = Array.isArray(q.options) ? q.options : []; const out = O.map((o, i) => ({ ...o, i, carrier: i === 0 ? (q.carrier || o.carrier) : o.carrier, sailings: (o.sailings || []).filter(sailFilled) })).filter((o, k) => o.sailings.length || (k > 0 && o.carrier)); return out.length && (out.length > 1 || out[0].sailings.length) ? out : []; }
 function renderOpts() {
   const q = R.quote, tr = isTruck(q), air = q.mode === 'AIR', O = optsOf(q);
@@ -322,10 +329,14 @@ function renderOpts() {
 <label class="f"><span>Service / routing</span><input class="tin" data-o="service" value="${esc(o.service)}" placeholder="${air ? 'e.g. Direct / via DXB' : 'e.g. Direct, or T/S via Algeciras'}"></label>
 <label class="f"><span>Transit time (days)</span><input class="tin" type="number" min="0" data-o="transit" value="${esc(o.transit)}" placeholder="e.g. 28"></label>
 <label class="f"><span>Free time destination (days)</span><input class="tin" type="number" min="0" data-o="free_d" value="${esc(o.free_d)}" placeholder="e.g. 14"></label></div>
-<div class="g g2"><label class="f"><span>Rate for this option</span><input class="tin" data-o="rate" value="${esc(o.rate)}" placeholder="${i ? 'e.g. +USD 150 per 40HC vs option 1, or all-in USD 3,450 / 40HC' : 'As per charges below'}"></label>
-<label class="f"><span>Remarks</span><input class="tin" data-o="note" value="${esc(o.note)}" placeholder="${i ? 'e.g. Faster transit, limited space' : 'e.g. Space confirmed on first sailing'}"></label></div>
+<div class="g"><label class="f"><span>Remarks</span><input class="tin" data-o="note" value="${esc(o.note)}" placeholder="${i ? 'e.g. Faster transit, limited space' : 'e.g. Space confirmed on first sailing'}"></label></div>
+${optTotHTML(i)}
 <table class="sail"><thead><tr><th>#</th><th>${L.v}</th><th>${L.vo}</th><th>${L.co}</th><th>ETD</th><th>ETA</th><th style="text-align:right">Transit</th><th></th></tr></thead><tbody>${o.sailings.map((s, k) => { const d = sailDays(s); return `<tr data-si="${k}"><td>${k + 1}</td><td><input class="tin" data-sl="vessel" value="${esc(s.vessel)}" placeholder="${L.vph}" aria-label="${L.v} ${k + 1}"></td><td><input class="tin" data-sl="voyage" value="${esc(s.voyage)}" placeholder="${L.voph}" aria-label="${L.vo} ${k + 1}"></td><td><input class="tin" type="date" data-sl="cutoff" value="${esc(s.cutoff)}" aria-label="Cut-off ${k + 1}"></td><td><input class="tin" type="date" data-sl="etd" value="${esc(s.etd)}" aria-label="ETD ${k + 1}"></td><td><input class="tin" type="date" data-sl="eta" value="${esc(s.eta)}" aria-label="ETA ${k + 1}"></td><td class="tt">${d != null ? d + ' days' : ''}</td><td><button type="button" class="rm" data-act="sl-rm" title="Remove ${L.sl}" aria-label="Remove ${L.sl} ${k + 1}">✕</button></td></tr>`; }).join('')}</tbody></table>
 ${o.sailings.length < MAX_SAIL ? `<button type="button" class="linkbtn addsl" data-act="sl-add">＋ Add ${L.sl}</button>` : ''}</div>`).join('');
+}
+function optTotHTML(i) {
+  const q = R.quote, qc = q.currency, pr = optPriced(q, i), t = pr ? totalsOf(optCharges(q, i)) : null, o = q.options?.[i] || {};
+  return `<div class="opt-tot">${pr && t.sell ? `<span>Total <b>${money(t.sell, qc)}</b></span><span>Origin ${money(t.O.sell, qc)} · Freight ${money(t.F.sell, qc)} · Destination ${money(t.D.sell, qc)}</span><span class="int ${t.profit < 0 ? 'neg' : ''}">Profit ${money(t.profit, qc)} · ${t.margin}%</span>` : `<span class="hint">${o.rate ? 'Old rate note: ' + esc(o.rate) + ' — ' : ''}Charges not priced yet for this ${q.mode === 'AIR' ? 'airline' : 'carrier'}.</span>`}<span class="sp"></span><button type="button" class="btn btn-s" data-act="chg-edit">${i ? 'Edit this carrier’s charges →' : 'Edit charges →'}</button></div>`;
 }
 function syncMainOpt() { const q = R.quote, o = optsOf(q)[0]; q.carrier = o.carrier || ''; q.transit = o.transit || ''; q.free_d = o.free_d || ''; ['carrier', 'transit', 'free_d'].forEach(k => { const e = $(`[data-b="quote.${k}"]`); if (e && e.value !== q[k]) e.value = q[k]; }); }
 function renderMetrics() {
@@ -339,8 +350,18 @@ function renderMetrics() {
   $('#metrics').innerHTML = cells.map(([k, v, h]) => `<div class="${h ? 'hl' : ''}"><small>${k}</small><strong>${v}</strong></div>`).join('');
 }
 function codeOpts(sec, cur) { const tr = isTruck(R.quote); return CC.filter(c => c.sec === sec && (c.code === cur || (tr ? TRUCK_OK.has(c.code) : !TRUCK_ONLY.has(c.code)))).map(c => `<option value="${c.code}" ${c.code === cur ? 'selected' : ''}>${c.code} — ${esc(c.name)}</option>`).join('') + `<option value="OTH" ${cur === 'OTH' ? 'selected' : ''}>OTH — Other</option>`; }
+let CHG = 0;   // carrier option whose charges are being edited (0 = proposed)
+function chgArr() { const q = R.quote; if (CHG > 0 && !isTruck(q) && q.options?.[CHG]) return (q.options[CHG].charges ||= []); CHG = 0; return q.charges; }
+function renderChgTabs() {
+  const q = R.quote, O = isTruck(q) ? [] : (q.options || []), qc = q.currency, el = $('#chg-tabs');
+  if (CHG >= O.length) CHG = 0;
+  el.hidden = O.length < 2; $('#chg-copy').hidden = !(CHG > 0);
+  if (O.length < 2) return;
+  el.innerHTML = O.map((o, i) => { const pr = optPriced(q, i), t = pr ? totalsOf(optCharges(q, i)) : null; return `<button type="button" class="${i === CHG ? 'on' : ''}" data-act="chg-tab" data-o-i="${i}" aria-pressed="${i === CHG}">Option ${i + 1} · ${esc((i ? o.carrier : q.carrier || o.carrier) || 'Carrier?')}${i ? '' : ' ★'}<small>${pr && t.sell ? `${money(t.sell, qc)} · ${t.margin}%` : 'not priced yet'}</small></button>`; }).join('');
+}
 function renderCharges() {
-  const ch = R.quote.charges || [], qc = R.quote.currency;
+  renderChgTabs();
+  const ch = chgArr(), qc = R.quote.currency;
   let h = '';
   for (const sec of ['O', 'F', 'D']) {
     h += `<tr class="sec"><td colspan="10">${secN(sec)} <button class="btn btn-g btn-s" data-act="add-chg" data-sec="${sec}" style="margin-left:8px">＋ Add line</button></td></tr>`;
@@ -360,12 +381,14 @@ function renderCharges() {
 function updCharges() {
   const qc = R.quote.currency;
   $$('#chg tr[data-i]').forEach(tr => {
-    const r = R.quote.charges[+tr.dataset.i], a = lineAmt(r);
+    const r = chgArr()[+tr.dataset.i], a = lineAmt(r);
     $('[data-c=qty]', tr).placeholder = 'auto ' + autoQty(r.basis);
     $('.amt', tr).textContent = money(a.sell, qc);
     const p = r2(a.sell - a.buy); const mg = $('.mg', tr); mg.textContent = money(p, qc); mg.classList.toggle('neg', p < 0);
   });
-  const t = totals();
+  const t = totalsOf(chgArr());
+  if (!$('#chg-tabs').hidden) { const b = $(`#chg-tabs [data-o-i="${CHG}"] small`); if (b) b.textContent = t.sell ? `${money(t.sell, qc)} · ${t.margin}%` : 'not priced yet'; }
+  $$(`.opt[data-oi="${CHG}"] .opt-tot`).forEach(e => e.outerHTML = optTotHTML(CHG));
   ['O', 'F', 'D'].forEach(s => { const tr = $(`#chg tr[data-sub="${s}"]`); $('.amt', tr).textContent = money(t[s].sell, qc); $('.mg', tr).textContent = money(t[s].sell - t[s].buy, qc); });
   const tr = $('#chg tr[data-sub="T"]'); $('.amt', tr).textContent = money(t.sell, qc); $('.mg', tr).textContent = `${money(t.profit, qc)} · ${t.margin}%`;
   $('.mg', tr).classList.toggle('neg', t.profit < 0);
@@ -412,7 +435,7 @@ function renderAll() {
 }
 function load(ref) {
   if (!FILES[ref]) return toast('MGL Ref not found', 'err');
-  R = FILES[ref]; R.client ||= {}; R.quote.charges ||= []; R.quote.terms ||= []; R.quote.revs ||= [];
+  CHG = 0; R = FILES[ref]; R.client ||= {}; R.quote.charges ||= []; R.quote.terms ||= []; R.quote.revs ||= [];
   LS.set('mgl_last', ref); renderAll(); $('#saved').textContent = 'Opened ' + ref;
 }
 function refreshLists() {
@@ -454,15 +477,18 @@ function docHTML(type = 'quote', rec = R) {
   const LL = LB(q), tr = isTruck(q);
   const route = `<div class="kv">${kv(LL.receipt, q.receipt)}${kv(LL.pol, q.pol)}${kv(LL.pod, q.pod)}${kv(LL.delivery, q.delivery)}${kv(LL.carrier, q.carrier)}${tr ? kv('Distance', q.miles && q.miles + ' miles') + kv('Extra stops', q.via) : kv('Routing', q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing)}${kv('Transit time', q.transit && q.transit + ' days (est.)')}${tr ? '' : kv('Frequency', q.frequency)}${kv(tr ? 'Free loading time' : 'Free time origin', q.free_o && q.free_o + ' ' + LL.fu)}${kv(tr ? 'Free unloading time' : 'Free time destination', q.free_d && q.free_d + ' ' + LL.fu)}${kv(tr ? 'Pick-up date' : 'Cargo ready', fmtD(q.ready))}${kv('Rate type', q.rate_type)}</div>`;
   const SO = tr ? [] : schedOpts(q), airS = q.mode === 'AIR';
-  const sched = SO.length ? `<div style="font-weight:700;margin:4px 0 6px">${airS ? 'Airline options &amp; flight schedule' : 'Carrier options &amp; sailing schedule'}</div><table class="sched"><thead><tr><th>${airS ? 'Flight' : 'Vessel / voyage'}</th><th>Cut-off</th><th>ETD</th><th>ETA</th><th class="n">Transit</th></tr></thead><tbody>${SO.map(o => `<tr class="oh"><td colspan="5">Option ${o.i + 1}${o.i ? '' : ' (proposed)'}: ${esc(o.carrier || '—')}${o.service ? ' · ' + esc(o.service) : ''}${o.transit ? ' · ' + esc(o.transit) + ' days' : ''}${o.free_d ? ' · ' + esc(o.free_d) + ' days free at destination' : ''}${o.rate ? ' · Rate: ' + esc(o.rate) : (o.i ? '' : ' · Rate: as per charges below')}${o.note ? ' · ' + esc(o.note) : ''}</td></tr>` + o.sailings.map(s => `<tr><td>${esc([s.vessel, s.voyage].filter(Boolean).join(' / ') || '—')}</td><td>${esc(fmtD(s.cutoff) || '')}</td><td>${esc(fmtD(s.etd) || '')}</td><td>${esc(fmtD(s.eta) || '')}</td><td class="n">${sailDays(s) != null ? sailDays(s) + ' days' : ''}</td></tr>`).join('')).join('')}</tbody></table>` : '';
-  let rows = '';
-  for (const s of ['O', 'F', 'D']) {
-    const L = q.charges.filter(r => r.sec === s && num(r.sell)); if (!L.length) continue;
-    rows += `<tr><td colspan="5" style="font-weight:700;background:#F2F5FB">${secN(s, q)}</td></tr>` + L.map(r => { const a = lineAmt(r, rec); return `<tr><td>${esc(r.desc || CCM[r.code]?.name || r.code)}</td><td>${esc(r.basis)}</td><td class="n">${a.qty}</td><td class="n">${money(num(r.sell), r.cur)}${r.cur !== qc ? `<br><small style="color:#667085">@ ${r2(fx(r.cur) / fx(qc) * 10000) / 10000}</small>` : ''}</td><td class="n">${money(a.sell, qc)}</td></tr>`; }).join('') +
-      `<tr class="st"><td colspan="4" class="n">Subtotal</td><td class="n">${money(t[s].sell, qc)}</td></tr>`;
-  }
+  const sched = SO.length ? `<div style="font-weight:700;margin:4px 0 6px">${airS ? 'Airline options &amp; flight schedule' : 'Carrier options &amp; sailing schedule'}</div><table class="sched"><thead><tr><th>${airS ? 'Flight' : 'Vessel / voyage'}</th><th>Cut-off</th><th>ETD</th><th>ETA</th><th class="n">Transit</th></tr></thead><tbody>${SO.map(o => `<tr class="oh"><td colspan="5">Option ${o.i + 1}${o.i ? '' : ' (proposed)'}: ${esc(o.carrier || '—')}${o.service ? ' · ' + esc(o.service) : ''}${o.transit ? ' · ' + esc(o.transit) + ' days' : ''}${o.free_d ? ' · ' + esc(o.free_d) + ' days free at destination' : ''}${optTotalTxt(q, o.i) ? ' · ' + esc(optTotalTxt(q, o.i)) : ''}${o.note ? ' · ' + esc(o.note) : ''}</td></tr>` + o.sailings.map(s => `<tr><td>${esc([s.vessel, s.voyage].filter(Boolean).join(' / ') || '—')}</td><td>${esc(fmtD(s.cutoff) || '')}</td><td>${esc(fmtD(s.etd) || '')}</td><td>${esc(fmtD(s.eta) || '')}</td><td class="n">${sailDays(s) != null ? sailDays(s) + ' days' : ''}</td></tr>`).join('')).join('')}</tbody></table>` : '';
+  const chgTable = (arr, title) => { const tt = totalsOf(arr, rec); let rows = '';
+    for (const s of ['O', 'F', 'D']) {
+      const L = arr.filter(r => r.sec === s && num(r.sell)); if (!L.length) continue;
+      rows += `<tr><td colspan="5" style="font-weight:700;background:#F2F5FB">${secN(s, q)}</td></tr>` + L.map(r => { const a = lineAmt(r, rec); return `<tr><td>${esc(r.desc || CCM[r.code]?.name || r.code)}</td><td>${esc(r.basis)}</td><td class="n">${a.qty}</td><td class="n">${money(num(r.sell), r.cur)}${r.cur !== qc ? `<br><small style="color:#667085">@ ${r2(fx(r.cur) / fx(qc) * 10000) / 10000}</small>` : ''}</td><td class="n">${money(a.sell, qc)}</td></tr>`; }).join('') +
+        `<tr class="st"><td colspan="4" class="n">Subtotal</td><td class="n">${money(tt[s].sell, qc)}</td></tr>`;
+    }
+    return `${title ? `<div style="font-weight:700;margin:10px 0 6px">${title}</div>` : ''}<table><thead><tr><th>Charge</th><th>Basis</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount (${qc})</th></tr></thead><tbody>${rows}<tr class="gt"><td colspan="4" class="n">TOTAL (${qc})${title ? ' — ' + title.replace(/^Charges — /, '') : ''}</td><td class="n">${money(tt.sell, qc)}</td></tr></tbody></table>`; };
+  const PO = pricedOpts(q);
+  const charges = PO.length > 1 ? PO.map(o => chgTable(optCharges(q, o.i), `Charges — Option ${o.i + 1}: ${esc(o.carrier || '—')}${o.i ? '' : ' (proposed)'}`)).join('') : chgTable(q.charges, '');
   const terms = (q.terms || []).filter(x => x.on && x.t.trim());
-  return `<div class="qdoc">${head}${parties}${route}${sched}<table><thead><tr><th>Charge</th><th>Basis</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount (${qc})</th></tr></thead><tbody>${rows}<tr class="gt"><td colspan="4" class="n">TOTAL (${qc})</td><td class="n">${money(t.sell, qc)}</td></tr></tbody></table>
+  return `<div class="qdoc">${head}${parties}${route}${sched}${charges}
 ${q.notes ? `<div class="box" style="margin-bottom:12px"><h4>Notes</h4>${esc(q.notes).replace(/\n/g, '<br>')}</div>` : ''}
 ${terms.length ? `<div><b>Terms &amp; conditions</b><ol>${terms.map(x => `<li>${esc(x.t)}</li>`).join('')}</ol></div>` : ''}
 <p style="margin-top:12px">To confirm, reply quoting <b class="mono">${qno(rec)}</b> with your ${isTruck(q) ? "pick-up date and address" : "cargo ready date"}. Payment terms: ${esc(c.terms || 'as agreed')}.</p>
@@ -481,12 +507,14 @@ function plainQuote(short) {
   const fu = LB(q).fu; if (q.free_o || q.free_d) L.push(`• Free time: ${[q.free_o && `${q.free_o} ${fu} ${isTruck(q) ? 'loading' : 'origin'}`, q.free_d && `${q.free_d} ${fu} ${isTruck(q) ? 'unloading' : 'destination'}`].filter(Boolean).join(' / ')}`);
   const SO = isTruck(q) ? [] : schedOpts(q);
   if (SO.length) { L.push('', q.mode === 'AIR' ? 'Airline options & flights:' : 'Carrier options & sailings:');
-    SO.forEach(o => { L.push(`  Option ${o.i + 1}${o.i ? '' : ' (proposed)'}: ${[o.carrier || '—', o.service, o.transit && o.transit + ' days transit', o.rate ? 'Rate: ' + o.rate : (o.i ? '' : 'rate as below'), o.note].filter(Boolean).join(' · ')}`);
+    SO.forEach(o => { L.push(`  Option ${o.i + 1}${o.i ? '' : ' (proposed)'}: ${[o.carrier || '—', o.service, o.transit && o.transit + ' days transit', optTotalTxt(q, o.i), o.note].filter(Boolean).join(' · ')}`);
       o.sailings.forEach((s, k) => L.push(`    ${k + 1}) ${[s.vessel, s.voyage].filter(Boolean).join(' / ') || 'TBA'}${s.cutoff ? ' — cut-off ' + fmtD(s.cutoff) : ''}${s.etd ? ' — ETD ' + fmtD(s.etd) : ''}${s.eta ? ' — ETA ' + fmtD(s.eta) : ''}${sailDays(s) != null ? ` (${sailDays(s)} days)` : ''}`)); }); L.push(''); }
-  L.push(`• Total: ${money(t.sell, qc)}`, `• Valid until: ${fmtD(q.valid)}`);
+  L.push(`• Total${pricedOpts(q).length > 1 ? ` (option 1 — ${q.carrier || 'proposed'})` : ''}: ${money(t.sell, qc)}`, `• Valid until: ${fmtD(q.valid)}`);
   if (!short) {
     L.push('', 'Charges:');
-    for (const s of ['O', 'F', 'D']) { const rows = q.charges.filter(r => r.sec === s && num(r.sell)); if (!rows.length) continue; L.push(`  ${secN(s, q)}`); rows.forEach(r => { const a = lineAmt(r); L.push(`   - ${r.desc || r.code}: ${a.qty} x ${money(num(r.sell), r.cur)} ${r.basis.toLowerCase()} = ${money(a.sell, qc)}`); }); }
+    const PO = pricedOpts(q);
+    PO.forEach(o => { const arr = optCharges(q, o.i), tt = totalsOf(arr); if (PO.length > 1) L.push(`  Option ${o.i + 1}: ${o.carrier || '—'}${o.i ? '' : ' (proposed)'} — total ${money(tt.sell, qc)}`);
+      for (const s of ['O', 'F', 'D']) { const rows = arr.filter(r => r.sec === s && num(r.sell)); if (!rows.length) continue; L.push(`  ${PO.length > 1 ? '  ' : ''}${secN(s, q)}`); rows.forEach(r => { const a = lineAmt(r); L.push(`   ${PO.length > 1 ? '  ' : ''}- ${r.desc || r.code}: ${a.qty} x ${money(num(r.sell), r.cur)} ${r.basis.toLowerCase()} = ${money(a.sell, qc)}`); }); } });
     const tr = q.terms.filter(x => x.on).map(x => x.t); if (tr.length) { L.push('', 'Terms:'); tr.forEach((x, i) => L.push(`  ${i + 1}. ${x}`)); }
   }
   if (q.notes) L.push('', q.notes);
@@ -551,7 +579,7 @@ function buildPDF(rec = R) {
   if (SO.length) {
     ensure(60); font('bold', 9.5, NAVY); T(q.mode === 'AIR' ? 'Airline options & flight schedule' : 'Carrier options & sailing schedule', M, y + 6); y += 10;
     const sb = [];
-    SO.forEach(o => { sb.push([{ content: pdfTxt(`Option ${o.i + 1}${o.i ? '' : ' (proposed)'}: ${[o.carrier || '-', o.service, o.transit && o.transit + ' days', o.free_d && o.free_d + ' days free at destination', o.rate ? 'Rate: ' + o.rate : (o.i ? '' : 'Rate: as per charges below'), o.note].filter(Boolean).join('  ·  ')}`), colSpan: 5, styles: { fillColor: SOFT, fontStyle: 'bold', textColor: NAVY } }]);
+    SO.forEach(o => { sb.push([{ content: pdfTxt(`Option ${o.i + 1}${o.i ? '' : ' (proposed)'}: ${[o.carrier || '-', o.service, o.transit && o.transit + ' days', o.free_d && o.free_d + ' days free at destination', optTotalTxt(q, o.i), o.note].filter(Boolean).join('  ·  ')}`), colSpan: 5, styles: { fillColor: SOFT, fontStyle: 'bold', textColor: NAVY } }]);
       o.sailings.forEach(s => sb.push([pdfTxt([s.vessel, s.voyage].filter(Boolean).join(' / ') || '-'), fmtD(s.cutoff) || '', fmtD(s.etd) || '', fmtD(s.eta) || '', sailDays(s) != null ? sailDays(s) + ' days' : ''])); });
     doc.autoTable({ startY: y, margin: { left: M, right: M, bottom: 60 }, theme: 'plain', head: [[q.mode === 'AIR' ? 'Flight' : 'Vessel / voyage', 'Cut-off', 'ETD', 'ETA', 'Transit']], body: sb,
       styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 4, bottom: 4, left: 6, right: 6 }, textColor: NAVY, lineColor: LINE, lineWidth: { bottom: 0.5 } },
@@ -559,26 +587,31 @@ function buildPDF(rec = R) {
       didParseCell: d => { if (d.section === 'head' && d.column.index === 4) d.cell.styles.halign = 'right'; } });
     y = doc.lastAutoTable.finalY + 12;
   }
-  // --- charges table
-  const body = [];
-  for (const sc of ['O', 'F', 'D']) {
-    const rows = q.charges.filter(r => r.sec === sc && num(r.sell)); if (!rows.length) continue;
-    body.push([{ content: pdfTxt(secN(sc, q)), colSpan: 5, styles: { fillColor: SOFT, fontStyle: 'bold', textColor: NAVY } }]);
-    rows.forEach(r => { const a = lineAmt(r, rec); body.push([pdfTxt(r.desc || CCM[r.code]?.name || r.code), r.basis, String(a.qty), (r.cur !== qc ? r.cur + ' ' : '') + nfmt(num(r.sell)), nfmt(a.sell)]); });
-    body.push([{ content: 'Subtotal', colSpan: 4, styles: { halign: 'right', fontStyle: 'bold' } }, { content: nfmt(t[sc].sell), styles: { fontStyle: 'bold' } }]);
-  }
-  doc.autoTable({
-    startY: y + 4, margin: { left: M, right: M, bottom: 60 }, theme: 'plain',
-    head: [['Charge', 'Basis', 'Qty', 'Rate', `Amount (${qc})`]], body,
-    foot: [[{ content: `TOTAL (${qc})`, colSpan: 4, styles: { halign: 'right' } }, nfmt(t.sell)]], showFoot: 'lastPage',
-    styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 5, bottom: 5, left: 6, right: 6 }, textColor: NAVY, lineColor: LINE, lineWidth: { bottom: 0.5 } },
-    headStyles: { fillColor: BLUE, textColor: 255, fontStyle: 'bold', fontSize: 8.5, lineWidth: 0 },
-    footStyles: { fillColor: [230, 239, 248], textColor: NAVY, fontStyle: 'bold', fontSize: 11, lineWidth: 0 },
-    columnStyles: { 0: { cellWidth: 'auto' }, 1: { cellWidth: 92 }, 2: { cellWidth: 46, halign: 'right' }, 3: { cellWidth: 92, halign: 'right' }, 4: { cellWidth: 96, halign: 'right' } },
-    didParseCell: d => { if (d.section === 'head' && d.column.index >= 2) d.cell.styles.halign = 'right'; if (d.section === 'foot' && d.column.index === 4) d.cell.styles.halign = 'right'; }
+  // --- charges table(s): one per carrier option that has its own charges
+  const PO = pricedOpts(q), multi = PO.length > 1;
+  PO.forEach((o, n) => {
+    const arr = optCharges(q, o.i), tt = totalsOf(arr, rec), body = [];
+    for (const sc of ['O', 'F', 'D']) {
+      const rows = arr.filter(r => r.sec === sc && num(r.sell)); if (!rows.length) continue;
+      body.push([{ content: pdfTxt(secN(sc, q)), colSpan: 5, styles: { fillColor: SOFT, fontStyle: 'bold', textColor: NAVY } }]);
+      rows.forEach(r => { const a = lineAmt(r, rec); body.push([pdfTxt(r.desc || CCM[r.code]?.name || r.code), r.basis, String(a.qty), (r.cur !== qc ? r.cur + ' ' : '') + nfmt(num(r.sell)), nfmt(a.sell)]); });
+      body.push([{ content: 'Subtotal', colSpan: 4, styles: { halign: 'right', fontStyle: 'bold' } }, { content: nfmt(tt[sc].sell), styles: { fontStyle: 'bold' } }]);
+    }
+    const ttl = `Option ${o.i + 1}: ${o.carrier || '-'}${o.i ? '' : ' (proposed)'}`;
+    if (multi) { ensure(70); font('bold', 9.5, NAVY); T(pdfTxt('Charges — ' + ttl), M, y + 6); y += 8; }
+    doc.autoTable({
+      startY: y + 4, margin: { left: M, right: M, bottom: 60 }, theme: 'plain',
+      head: [['Charge', 'Basis', 'Qty', 'Rate', `Amount (${qc})`]], body,
+      foot: [[{ content: pdfTxt(`TOTAL (${qc})${multi ? ' — ' + ttl : ''}`), colSpan: 4, styles: { halign: 'right' } }, nfmt(tt.sell)]], showFoot: 'lastPage',
+      styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 5, bottom: 5, left: 6, right: 6 }, textColor: NAVY, lineColor: LINE, lineWidth: { bottom: 0.5 } },
+      headStyles: { fillColor: n ? NAVY : BLUE, textColor: 255, fontStyle: 'bold', fontSize: 8.5, lineWidth: 0 },
+      footStyles: { fillColor: [230, 239, 248], textColor: NAVY, fontStyle: 'bold', fontSize: multi ? 10 : 11, lineWidth: 0 },
+      columnStyles: { 0: { cellWidth: 'auto' }, 1: { cellWidth: 92 }, 2: { cellWidth: 46, halign: 'right' }, 3: { cellWidth: 92, halign: 'right' }, 4: { cellWidth: 96, halign: 'right' } },
+      didParseCell: d => { if (d.section === 'head' && d.column.index >= 2) d.cell.styles.halign = 'right'; if (d.section === 'foot' && d.column.index === 4) d.cell.styles.halign = 'right'; }
+    });
+    y = doc.lastAutoTable.finalY + (multi ? 14 : 16);
   });
-  y = doc.lastAutoTable.finalY + 16;
-  const curs = [...new Set(q.charges.filter(r => num(r.sell) && r.cur !== qc).map(r => r.cur))];
+  const curs = [...new Set(PO.flatMap(o => optCharges(q, o.i)).filter(r => num(r.sell) && r.cur !== qc).map(r => r.cur))];
   if (curs.length) { font('italic', 7.5, GREY); T(`Converted to ${qc} at: ${curs.map(cu => `1 ${cu} = ${r2(fx(cu) / fx(qc) * 10000) / 10000} ${qc}`).join(', ')}`, M, y - 2); y += 14; }
   // --- notes
   const para = (title, text, size = 8.8) => {
@@ -702,16 +735,16 @@ function newLine(code, basisOverride) {
 }
 function applyTemplate() {
   const q = R.quote, tr = isTruck(q), imp = isImp(q), doorO = /^Door/i.test(q.scope || ''), doorD = /to Door/i.test(q.scope || '');
-  const have = new Set(q.charges.map(r => r.code)); let added = 0;
+  const C = chgArr(), have = new Set(C.map(r => r.code)); let added = 0;
   tplFor(q).forEach(it => {
     const [code, b] = Array.isArray(it) ? it : [it];
     if (!tr) { if ((code === 'PUP' || code === 'PERM') && !doorO) return; if (['DEL', 'CHAS'].includes(code) && !doorD) return; if (code === 'CCI' && !doorD && !imp) return; }
     if (have.has(code)) return;
-    q.charges.push(newLine(code, b)); added++;
+    C.push(newLine(code, b)); added++;
   });
-  if (tr && q.dg && !have.has('HAZT')) { q.charges.push(newLine('HAZT')); added++; }
-  if (q.ins && !have.has('INS')) { const l = newLine('INS'); l.desc = 'Cargo insurance (all-risk, % of CIF value)'; q.charges.push(l); added++; }
-  q.charges.sort((a, b) => 'OFD'.indexOf(a.sec) - 'OFD'.indexOf(b.sec));
+  if (tr && q.dg && !have.has('HAZT')) { C.push(newLine('HAZT')); added++; }
+  if (q.ins && !have.has('INS')) { const l = newLine('INS'); l.desc = 'Cargo insurance (all-risk, % of CIF value)'; C.push(l); added++; }
+  C.sort((a, b) => 'OFD'.indexOf(a.sec) - 'OFD'.indexOf(b.sec));
   renderCharges(); renderSummary(); renderStages(); save();
   return added;
 }
@@ -722,13 +755,13 @@ function rateMemory() {
   const best = others.map(f => [score(f), f]).filter(([s]) => s >= 2).sort((a, b) => b[0] - a[0] || b[1].updated.localeCompare(a[1].updated))[0];
   if (!best) return null;
   const src = best[1]; let filled = 0;
-  if (!q.charges.length) applyTemplate();
+  const C = chgArr(); if (!C.length) applyTemplate();
   src.quote.charges.forEach(sc => {
-    let tgt = q.charges.find(r => r.code === sc.code && r.code !== 'OTH' && !num(r.sell) && !num(r.buy));
-    if (!tgt && !q.charges.some(r => r.code === sc.code)) { tgt = newLine(sc.code, sc.basis); tgt.desc = sc.desc; q.charges.push(tgt); }
+    let tgt = C.find(r => r.code === sc.code && r.code !== 'OTH' && !num(r.sell) && !num(r.buy));
+    if (!tgt && !C.some(r => r.code === sc.code)) { tgt = newLine(sc.code, sc.basis); tgt.desc = sc.desc; C.push(tgt); }
     if (tgt) { tgt.buy = sc.buy; tgt.sell = sc.sell; tgt.cur = sc.cur; tgt.basis = sc.basis; filled++; }
   });
-  q.charges.sort((a, b) => 'OFD'.indexOf(a.sec) - 'OFD'.indexOf(b.sec));
+  C.sort((a, b) => 'OFD'.indexOf(a.sec) - 'OFD'.indexOf(b.sec));
   renderCharges(); renderSummary(); save();
   return { src, filled, exact: best[0] >= 4 };
 }
@@ -850,6 +883,16 @@ function healthCheck() {
     q.options.forEach((o, i) => {
       const nm = `Option ${i + 1}${o.carrier ? ' (' + o.carrier + ')' : ''}`;
       if (i > 0 && !o.carrier && (o.sailings || []).some(sailFilled)) add('w', `${nm}: alternative ${air ? 'airline' : 'carrier'} name is missing`, '#c-sail');
+      if (i > 0 && (o.carrier || (o.sailings || []).some(sailFilled))) {
+        if (!Array.isArray(o.charges)) add('w', `${nm}: no charges yet — price this ${air ? 'airline' : 'carrier'} under Charges (tab "Option ${i + 1}")`, '#c-charges');
+        else { const tt = totalsOf(o.charges), sig = a => JSON.stringify((a || []).map(r => [r.code, num(r.buy), num(r.sell), String(r.qty ?? ''), r.cur]));
+          if (!tt.sell) add('w', `${nm}: charges not priced yet`, '#c-charges');
+          else {
+            if (tt.profit < 0) add('e', `${nm}: negative margin (${tt.margin}%)`, '#c-charges'); else if (tt.margin < num(S.marginTarget)) add('w', `${nm}: margin ${tt.margin}% is below the ${S.marginTarget}% target`, '#c-charges');
+            const lossy = o.charges.filter(r => num(r.sell) && num(r.buy) > num(r.sell)).map(r => r.code); if (lossy.length) add('e', `${nm}: selling below cost on ${lossy.join(', ')}`, '#c-charges');
+            const unp = o.charges.filter(r => !num(r.sell) && num(r.buy)).map(r => r.code); if (unp.length) add('e', `${nm}: cost with no sell rate on ${unp.join(', ')}`, '#c-charges');
+            if (sig(o.charges) === sig(q.charges)) add('w', `${nm}: charges are identical to option 1 — update this carrier's rates`, '#c-charges');
+          } } }
       (o.sailings || []).filter(sailFilled).forEach((sl, k) => {
         const w = `${nm} ${air ? 'flight' : 'sailing'} ${k + 1}`;
         if (sl.etd && sl.etd < td) add('w', `${w}: ETD ${fmtD(sl.etd)} is in the past`, '#c-sail');
@@ -1021,11 +1064,11 @@ document.addEventListener('input', e => {
     if (['quote.carrier', 'quote.transit', 'quote.free_d'].includes(p) && !isTruck(R.quote)) { const k = p.slice(6), o = optsOf(R.quote)[0]; o[k] = el.value; const e = $(`[data-oi="0"] [data-o="${k}"]`); if (e && e !== el) e.value = el.value; }
     renderSummary(); renderStages(); save(); }
   if (el.dataset.o || el.dataset.sl) { const oi = +el.closest('[data-oi]').dataset.oi, o = optsOf(R.quote)[oi];
-    if (el.dataset.o) { o[el.dataset.o] = el.value; if (oi === 0 && ['carrier', 'transit', 'free_d'].includes(el.dataset.o)) syncMainOpt(); }
+    if (el.dataset.o) { o[el.dataset.o] = el.value; if (oi === 0 && ['carrier', 'transit', 'free_d'].includes(el.dataset.o)) syncMainOpt(); if (el.dataset.o === 'carrier') renderChgTabs(); }
     else { const tr = el.closest('[data-si]'), s = o.sailings[+tr.dataset.si]; s[el.dataset.sl] = el.value; if (['etd', 'eta'].includes(el.dataset.sl)) { const d = sailDays(s); tr.querySelector('.tt').textContent = d != null ? d + ' days' : ''; } }
     renderSummary(); save(); }
   if (el.dataset.e) { const i = +el.closest('[data-ei]').dataset.ei; R.quote.equipment[i][el.dataset.e] = el.dataset.e === 'qty' ? el.value : el.value; renderMetrics(); updCharges(); renderSummary(); save(); }
-  if (el.dataset.c) { const r = R.quote.charges[+el.closest('tr').dataset.i], k = el.dataset.c;
+  if (el.dataset.c) { const r = chgArr()[+el.closest('tr').dataset.i], k = el.dataset.c;
     if (k === 'code') { const c = CCM[el.value]; const oldDef = CCM[r.code]?.name; r.code = el.value; if (c) { if (!r.desc || r.desc === oldDef) { r.desc = c.name; el.closest('tr').querySelector('[data-c=desc]').value = c.name; } r.basis = c.basis; el.closest('tr').querySelector('[data-c=basis]').value = c.basis; } }
     else r[k] = el.value;
     updCharges(); renderSummary(); renderStages(); save(); }
@@ -1067,16 +1110,23 @@ document.addEventListener('click', async e => {
     case 'copyref': copy(R.ref); break;
     case 'revise': { const snap = clone(R.quote); delete snap.revs; R.quote.revs = [...(R.quote.revs || []), { ...snap, archived: new Date().toISOString() }]; R.quote.rev = (R.quote.rev || 1) + 1; R.quote.status = 'Draft'; R.quote.date = today(); R.quote.valid = addDays(today(), num(S.validity[R.quote.mode]) || 14); R.quote.qb_est_id = ''; R.quote.sent_at = ''; R.quote.sent_log = []; save(true); renderAll(); toast(`Revision ${qno()} created — ${R.ref}-Q${R.quote.rev - 1} kept in history`, 'ok'); break; }
     case 'add-eq': R.quote.equipment.push({ qty: 1, type: MODES[R.quote.mode].eq[0] }); renderEq(); renderMetrics(); updCharges(); renderSummary(); save(); break;
-    case 'opt-add': { const O = optsOf(R.quote); if (O.length >= MAX_OPT) break; O.push({ carrier: '', service: '', transit: '', free_d: '', rate: '', note: '', sailings: [blankSail(), blankSail()] }); renderOpts(); save(); $(`[data-oi="${O.length - 1}"] [data-o=carrier]`)?.focus(); break; }
-    case 'opt-rm': { const i = +b.closest('[data-oi]').dataset.oi; const O = optsOf(R.quote); if (i > 0 && (!(O[i].carrier || O[i].sailings.some(sailFilled)) || confirm(`Remove option ${i + 1}${O[i].carrier ? ' (' + O[i].carrier + ')' : ''}?`))) { O.splice(i, 1); renderOpts(); renderSummary(); save(); } break; }
-    case 'opt-up': { const i = +b.closest('[data-oi]').dataset.oi, O = optsOf(R.quote); if (i > 1) { [O[i - 1], O[i]] = [O[i], O[i - 1]]; renderOpts(); save(); } break; }
-    case 'opt-main': { const i = +b.closest('[data-oi]').dataset.oi, O = optsOf(R.quote); if (i > 0) { [O[0], O[i]] = [O[i], O[0]]; if (!O[0].rate || /^\+|vs option/i.test(O[0].rate)) { const t = O[0].rate; O[0].rate = ''; if (t) O[0].note = [O[0].note, 'Was alternative rate: ' + t].filter(Boolean).join(' · '); } syncMainOpt(); renderOpts(); renderSummary(); save(); toast(`${O[0].carrier || 'Option ' + (i + 1)} is now the proposed carrier — check the charges match its rate`, 'ok'); } break; }
+    case 'opt-add': { const O = optsOf(R.quote); if (O.length >= MAX_OPT) break; O.push({ carrier: '', service: '', transit: '', free_d: '', note: '', sailings: [blankSail(), blankSail()], charges: clone(R.quote.charges || []) }); renderOpts(); renderCharges(); save(); toast('Option added with a copy of option 1’s charges — update the rates that differ for this carrier', 'ok'); $(`[data-oi="${O.length - 1}"] [data-o=carrier]`)?.focus(); break; }
+    case 'opt-rm': { const i = +b.closest('[data-oi]').dataset.oi; const O = optsOf(R.quote); if (i > 0 && (!(O[i].carrier || O[i].sailings.some(sailFilled)) || confirm(`Remove option ${i + 1}${O[i].carrier ? ' (' + O[i].carrier + ')' : ''} and its charges?`))) { O.splice(i, 1); if (CHG >= i) CHG = Math.max(0, CHG - (CHG === i ? CHG : 1)); renderOpts(); renderCharges(); renderSummary(); save(); } break; }
+    case 'opt-up': { const i = +b.closest('[data-oi]').dataset.oi, O = optsOf(R.quote); if (i > 1) { [O[i - 1], O[i]] = [O[i], O[i - 1]]; if (CHG === i) CHG--; else if (CHG === i - 1) CHG++; renderOpts(); renderCharges(); save(); } break; }
+    case 'opt-main': { const i = +b.closest('[data-oi]').dataset.oi, q = R.quote, O = optsOf(q); if (i > 0) {
+        const priced = Array.isArray(O[i].charges); O[0].charges = q.charges; [O[0], O[i]] = [O[i], O[0]];
+        q.charges = priced ? O[0].charges : clone(O[i].charges); delete O[0].charges; CHG = 0;
+        syncMainOpt(); renderOpts(); renderCharges(); renderSummary(); renderStages(); save();
+        toast(`${O[0].carrier || 'Option ' + (i + 1)} is now the proposed carrier${priced ? ' — its charges are now the main quote' : ' — it had no charges of its own, so option 1’s charges were kept'}`, 'ok'); } break; }
+    case 'chg-tab': CHG = +b.dataset.oI; renderCharges(); break;
+    case 'chg-edit': CHG = +b.closest('[data-oi]').dataset.oi; renderCharges(); $('#c-charges').scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+    case 'chg-copy': if (CHG > 0 && (!chgArr().some(r => num(r.sell) || num(r.buy)) || confirm('Replace this carrier’s charges with a copy of option 1’s charges?'))) { R.quote.options[CHG].charges = clone(R.quote.charges || []); renderCharges(); renderOpts(); save(); } break;
     case 'sl-add': { const o = optsOf(R.quote)[+b.closest('[data-oi]').dataset.oi]; if (o.sailings.length < MAX_SAIL) { o.sailings.push(blankSail()); renderOpts(); save(); } break; }
     case 'sl-rm': { const o = optsOf(R.quote)[+b.closest('[data-oi]').dataset.oi]; o.sailings.splice(+b.closest('[data-si]').dataset.si, 1); renderOpts(); save(); break; }
     case 'rm-eq': R.quote.equipment.splice(+b.closest('[data-ei]').dataset.ei, 1); renderEq(); renderMetrics(); updCharges(); renderSummary(); save(); break;
     case 'template': { const n = applyTemplate(); toast(n ? `Added ${n} standard ${modeName(R.quote)} charge line(s) for ${R.quote.scope}` : 'All standard lines are already on this quote'); break; }
-    case 'add-chg': R.quote.charges.push({ ...newLine('OTH'), sec: b.dataset.sec, desc: '', basis: 'Lump sum' }); R.quote.charges.sort((x, y) => 'OFD'.indexOf(x.sec) - 'OFD'.indexOf(y.sec)); renderCharges(); save(); break;
-    case 'rm-chg': R.quote.charges.splice(+b.closest('tr').dataset.i, 1); renderCharges(); renderSummary(); renderStages(); save(); break;
+    case 'add-chg': chgArr().push({ ...newLine('OTH'), sec: b.dataset.sec, desc: '', basis: 'Lump sum' }); R.quote.charges.sort((x, y) => 'OFD'.indexOf(x.sec) - 'OFD'.indexOf(y.sec)); renderCharges(); save(); break;
+    case 'rm-chg': chgArr().splice(+b.closest('tr').dataset.i, 1); renderCharges(); renderSummary(); renderStages(); save(); break;
     case 'add-term': R.quote.terms.push({ on: true, t: '' }); renderTerms(); $('#terms .trow:last-child input[type=text]').focus(); save(); break;
     case 'rm-term': R.quote.terms.splice(+b.closest('[data-ti]').dataset.ti, 1); renderTerms(); save(); break;
     case 'preview': if (validateQuote().length) break;

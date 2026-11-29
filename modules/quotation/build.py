@@ -99,7 +99,7 @@ quote = f'''
 </div></section>
 
 <section class="card" id="c-sail"><h2><span class="num">4b</span><span id="sail-title">Carrier options &amp; sailing schedule</span><span class="r"><button type="button" class="btn btn-s" data-act="opt-add">＋ Add next best carrier</button></span></h2>
-<p class="hint" id="sail-hint" style="margin:-4px 0 12px">Option 1 is the carrier you propose (it is the carrier shown on the quote). Give two sailings, and add the next best carriers as alternatives — all of them print on the quotation PDF and email.</p>
+<p class="hint" id="sail-hint" style="margin:-4px 0 12px">Option 1 is the carrier you propose. Each carrier has its own sailings and its own charges (origin, freight and destination) — price each one under <b>Charges</b> using the carrier tabs. Every option prints on the quotation PDF and email with its own total.</p>
 <div id="opt-list"></div></section>
 <section class="card" id="c-cargo"><h2><span class="num">5</span>Cargo &amp; equipment</h2>
 <div id="eq-wrap"><div class="subhead" id="eq-title">Equipment</div><div id="eq-rows"></div><button class="btn btn-s" data-act="add-eq">＋ Add equipment line</button><div style="height:12px"></div></div>
@@ -119,7 +119,8 @@ quote = f'''
 </section>
 
 <section class="card" id="c-charges"><h2><span class="num">6</span>Charges<span class="r"><label class="chk" style="min-height:0"><input type="checkbox" id="clientview"><span>Client view (hide buy &amp; margin)</span></label></span></h2>
-<div class="tbar"><button class="btn btn-d btn-s" data-act="template">Load standard charges for mode</button><button class="btn btn-s" data-act="ai-charges">✦ Suggest from past quotes</button><span class="sp"></span><span class="hint">Qty left blank = auto from cargo (containers, W/M, chargeable kg…)</span></div>
+<div class="chgtabs" id="chg-tabs" hidden></div>
+<div class="tbar"><button class="btn btn-d btn-s" data-act="template">Load standard charges for mode</button><button class="btn btn-s" data-act="chg-copy" id="chg-copy" hidden>⧉ Copy charges from option 1</button><button class="btn btn-s" data-act="ai-charges">✦ Suggest from past quotes</button><span class="sp"></span><span class="hint">Qty left blank = auto from cargo (containers, W/M, chargeable kg…)</span></div>
 <div class="tw"><table class="lt" id="chg"><thead><tr><th style="width:96px">Charge</th><th>Description</th><th style="width:112px">Basis</th><th class="n" style="width:66px">Qty</th><th style="width:72px">Cur</th><th class="n int" style="width:86px">Buy</th><th class="n" style="width:86px">Sell</th><th class="n" style="width:106px">Amount</th><th class="n int" style="width:92px">Profit</th><th style="width:36px"></th></tr></thead><tbody></tbody></table></div>
 </section>
 

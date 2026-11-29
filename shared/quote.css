@@ -253,3 +253,10 @@ body.wide .aside{display:none}body.wide .layout{grid-template-columns:196px minm
 .sail{table-layout:fixed}.sail th:nth-child(1){width:26px}.sail th:nth-child(2){width:26%}.sail th:nth-child(3){width:13%}.sail th:nth-child(7){width:70px}.sail th:nth-child(8){width:34px}
 .sail th:nth-child(2){width:21%}.sail th:nth-child(3){width:10%}.sail input[type=date]{min-width:0;padding-left:8px;padding-right:4px}
 .opt .addsl{display:block;text-align:left}
+
+.chgtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px;padding:4px;background:var(--field);border:1px solid var(--border);border-radius:10px}
+.chgtabs button{border:0;background:none;border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;text-align:left;line-height:1.25}
+.chgtabs button small{display:block;font-weight:500;font-size:11.5px}
+.chgtabs button.on{background:var(--card);color:var(--accent);box-shadow:0 1px 3px rgba(15,30,61,.12)}
+.opt-tot{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:8px 0 4px;padding:9px 12px;border-radius:8px;background:var(--field);font-size:13px}
+.opt-tot b{font-size:14px}.opt-tot .neg{color:var(--bad,#c62828)}.opt-tot .sp{flex:1}
