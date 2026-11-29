@@ -512,17 +512,21 @@ async function qboCustomer(token, cust, cache) {
     ...(cust.currency && cust.currency !== (process.env.QBO_HOME_CURRENCY || 'USD') ? { CurrencyRef: { value: cust.currency } } : {}) };
   const j = await qbo(token, 'POST', 'customer', body); return { id: j.Customer.Id, created: true };
 }
-const qboStates = new Map();
+/* OAuth state is signed (HMAC) instead of kept in memory, so the callback works on any server instance (Vercel) */
+const qboSign = v => crypto.createHmac('sha256', String(process.env.QBO_CLIENT_SECRET || '') + ':mgl-qbo-state').update(v).digest('base64url');
+const qboState = user => { const v = Buffer.from(JSON.stringify({ u: user || '', t: Date.now(), n: crypto.randomBytes(8).toString('hex') })).toString('base64url'); return v + '.' + qboSign(v); };
+const qboCheckState = s => { const [v, sig] = String(s || '').split('.'); if (!v || !sig) return null; const want = qboSign(v);
+  if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  try { const o = JSON.parse(Buffer.from(v, 'base64url').toString()); return Date.now() - o.t < 15 * 60000 ? { user: o.u, at: o.t } : null; } catch { return null; } };
 app.get('/api/qbo/connect', (req, res) => {
   if (!process.env.QBO_CLIENT_ID || !process.env.QBO_REDIRECT_URI) return res.status(501).send('<h3>QuickBooks app keys are not set on the server</h3><p>Set QBO_CLIENT_ID, QBO_CLIENT_SECRET and QBO_REDIRECT_URI (https://&lt;this server&gt;/api/qbo/callback), restart, and try again.</p>');
-  const state = crypto.randomBytes(16).toString('hex'); qboStates.set(state, { at: Date.now(), user: req.user });
-  for (const [k, v] of qboStates) if (Date.now() - v.at > 15 * 60000) qboStates.delete(k);
+  const state = qboState(req.user);
   res.redirect('https://appcenter.intuit.com/connect/oauth2?' + new URLSearchParams({ client_id: process.env.QBO_CLIENT_ID, response_type: 'code', scope: 'com.intuit.quickbooks.accounting', redirect_uri: process.env.QBO_REDIRECT_URI, state }));
 });
 app.get('/api/qbo/callback', wrap(async (req, res) => {
   const { code, state, realmId, error } = req.query;
   if (error) return res.status(400).send(`<h3>QuickBooks connection cancelled</h3><p>${String(error).replace(/</g, '&lt;')}</p>`);
-  const st = qboStates.get(state); qboStates.delete(state);
+  const st = qboCheckState(state);
   if (!st || !code || !/^\d+$/.test(realmId || '')) return res.status(400).send('<h3>Invalid or expired QuickBooks sign-in — start again from Settings</h3>');
   const r = await fetch(QBO_TOKEN_URL(), { method: 'POST', headers: { Authorization: qboBasic(), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: process.env.QBO_REDIRECT_URI }) });
   const j = await r.json().catch(() => ({}));
