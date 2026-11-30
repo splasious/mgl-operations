@@ -51,8 +51,11 @@ const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : process.env.TRUST_PROXY);
 app.disable('x-powered-by');
 app.use((req, res, next) => {
+  /* Scripts run only from this server or with this response's one-time nonce: no 'unsafe-inline', so injected
+     markup (onerror=…, javascript: links, <script> from stored data) cannot execute even if a value is not escaped. */
+  const nonce = res.locals.cspNonce = require('crypto').randomBytes(16).toString('hex');
   res.set({
-    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+    'Content-Security-Policy': `default-src 'self'; script-src 'self' 'nonce-${nonce}'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`,
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()', 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups'
   });
@@ -82,7 +85,7 @@ app.use('/api', async (req, res, next) => {
     else if (req.path === '/qbo') {
       const b = req.body || {};
       if (b.action === 'createEstimate' && b.mglRef && !(await visible('SELECT 1 FROM mgl.job WHERE mgl_ref = $1', [b.mglRef]))) return deny(res);
-      if (['getInvoice', 'sendInvoice', 'updateInvoice'].includes(b.action) && !(await visible('SELECT 1 FROM mgl.invoice WHERE qb_id = $1', [String(b.qbId || '')]))) return deny(res);
+      if (['getInvoice', 'sendInvoice', 'updateInvoice'].includes(b.action) && (!(await existsAnywhere('SELECT 1 FROM mgl.qbo_doc WHERE qb_id = $1', [String(b.qbId || '')])) || !(await visible('SELECT 1 FROM mgl.invoice WHERE qb_id = $1', [String(b.qbId || '')])))) return deny(res);
       if (b.action === 'createInvoice' && b.invoiceId && !(await visible('SELECT 1 FROM mgl.invoice WHERE id = $1', [b.invoiceId])) && await existsAnywhere('SELECT 1 FROM mgl.invoice WHERE id = $1', [b.invoiceId])) return deny(res);
       if (b.action === 'sendInvoice' && !(await require('./auth').hit(pool, 'mail-user:' + req.auth.id, 60, 3600))) return res.status(429).json({ error: 'Too many emails this hour' });
     }
@@ -100,6 +103,13 @@ const n = v => { const x = parseFloat(String(v ?? '').replace(/,/g, '')); return
 const d = v => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null);
 const i = v => { const x = parseInt(v, 10); return Number.isFinite(x) ? x : null; };
 const REF_RE = /^[A-Z0-9]{2,8}-\d{4}-\d{3,8}$/;
+/* Record ids come from the browser (UUIDs). They end up in HTML attributes on every user's screen, so only a
+   plain character set is accepted — a crafted id such as  x"><img onerror=…>  is refused (stored XSS). */
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
+const okId = v => typeof v === 'string' && SAFE_ID.test(v);
+/* document numbers people type (invoice no., HBL no., CRM code …): anything except HTML / quote characters */
+const okNo = v => v == null || v === '' || (String(v).length <= 60 && !/[<>"'`\\]/.test(String(v)));
+const idError = (o, what) => ({ id: typeof o?.id === 'string' ? o.id.slice(0, 80) : null, error: `Invalid ${what} id — use letters, digits and - _ . : only` });
 
 async function tx(fn) {
   const c = await pool.connect();
@@ -264,7 +274,7 @@ app.post('/api/email', wrap(async (req, res) => {
   if (buf.subarray(0, 5).toString() !== '%PDF-') return res.status(400).json({ error: 'Attachment is not a PDF' });
   const info = await mailer.sendMail({
     from: process.env.SMTP_FROM || process.env.SMTP_USER, to, cc: cc.length ? cc : undefined, bcc: process.env.SMTP_BCC || undefined,
-    replyTo: replyTo || undefined, subject: String(subject || quoteNo || 'Freight quotation').slice(0, 300), text: String(text || ''),
+    replyTo: EMAIL_RE.test(replyTo || '') ? replyTo : undefined, subject: String(subject || quoteNo || 'Freight quotation').slice(0, 300), text: String(text || ''),
     attachments: [{ filename: String(filename || `${quoteNo || mglRef}.pdf`).replace(/[\\/:*?"<>|]/g, '_'), content: buf, contentType: 'application/pdf' }]
   });
   await tx(async c => {
@@ -338,12 +348,12 @@ app.put('/api/carriers', wrap(async (req, res) => {
   const items = (req.body?.items || []).slice(0, 500);
   await tx(async c => {
     for (const x of items) {
-      if (!x.id || !x.name) continue;
+      if (!x.id || !x.name || !okId(String(x.id))) continue;
       await c.query(`INSERT INTO mgl.carrier (id, name, full_name, modes, custom, email, channel, account_code, contract_no, portal_url, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
         ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, full_name=EXCLUDED.full_name, modes=EXCLUDED.modes, custom=EXCLUDED.custom, email=EXCLUDED.email, channel=EXCLUDED.channel,
           account_code=EXCLUDED.account_code, contract_no=EXCLUDED.contract_no, portal_url=EXCLUDED.portal_url, updated_at=now(), updated_by=EXCLUDED.updated_by`,
         [String(x.id).slice(0, 60), x.name, x.full_name || null, Array.isArray(x.modes) ? x.modes : [], !!x.custom, x.email || null,
-          ['EMAIL', 'SERVER', 'DCSA', 'INTTRA', 'PORTAL', 'ONERECORD', 'MARKET'].includes(x.channel) ? x.channel : 'EMAIL', x.account_code || null, x.contract_no || null, x.portal_url || null, req.user]);
+          ['EMAIL', 'SERVER', 'DCSA', 'INTTRA', 'PORTAL', 'ONERECORD', 'MARKET'].includes(x.channel) ? x.channel : 'EMAIL', x.account_code || null, x.contract_no || null, /^https?:\/\/[^\s<>"']+$/i.test(x.portal_url || '') ? String(x.portal_url).slice(0, 500) : null, req.user]);
     }
     const custom = items.filter(x => x.custom).map(x => x.id);
     await c.query('DELETE FROM mgl.carrier WHERE custom AND NOT (id = ANY($1::text[]))', [custom]);
@@ -407,9 +417,10 @@ function crmCols(o) {
     insurance_exp: dOrNull(c.insurance_exp), contract_no: str(c.contract_no), contract_exp: dOrNull(c.contract_exp), notes: str(o.notes), import_batch: str(o.import_batch) };
 }
 async function crmSave(c, o, version, force, user) {
+  if ((o.contacts || []).some(x => x && x.id != null && !okId(String(x.id))) || (o.acts || []).some(a => a && a.id != null && !okId(String(a.id)))) return idError(o, 'contact / activity');
   const cur = await c.query('SELECT version, code, payload FROM mgl.crm_org WHERE id=$1 FOR UPDATE', [o.id]);
   if (cur.rowCount && !force && version != null && +cur.rows[0].version !== +version) return { id: o.id, conflict: true, version: cur.rows[0].version, record: cur.rows[0].payload };
-  let code = o.code || cur.rows[0]?.code || null;
+  let code = (okNo(o.code) && o.code) || cur.rows[0]?.code || null;
   if (code) { const taken = await c.query('SELECT 1 FROM mgl.crm_org WHERE code=$1 AND id<>$2', [code, o.id]); if (taken.rowCount) code = null; }
   if (!code) code = 'ORG-' + String((await c.query("SELECT nextval('mgl.crm_org_code_seq') AS v")).rows[0].v).padStart(6, '0');
   const rec = { ...o, code }, cols = crmCols(rec), keys = Object.keys(cols), vals = keys.map(k => cols[k]);
@@ -431,7 +442,7 @@ app.post('/api/crm/orgs/bulk', wrap(async (req, res) => {
   if (!Array.isArray(records) || records.length > 500) return res.status(400).json({ error: 'Send 1–500 records per request' });
   const results = [];
   await tx(async c => {
-    for (const o of records) { if (!o || !o.id || typeof o.id !== 'string' || o.id.length > 80) continue; results.push(await crmSave(c, o, versions[o.id], force, req.user)); }
+    for (const o of records) { if (!o) continue; if (!okId(o.id)) { results.push(idError(o, 'company')); continue; } results.push(await crmSave(c, o, versions[o.id], force, req.user)); }
     await audit(c, null, 'CRM_SAVE', { count: results.length, ids: results.slice(0, 50).map(x => x.id) }, req.user);
   });
   res.json({ results });
@@ -534,7 +545,7 @@ app.get('/api/qbo/callback', wrap(async (req, res) => {
   await setSetting('qbo_refresh_token', { token: j.refresh_token }); await setSetting('qbo_realm', { id: realmId, connected_at: new Date().toISOString(), by: st.user });
   QBO_ACCESS = { token: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 }; QBO_REALM = realmId;
   await pool.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) VALUES (NULL,$1,$2,$3)', ['QBO_CONNECTED', JSON.stringify({ realmId }), st.user]);
-  res.send('<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;padding:40px"><h2 style="color:#067647">✓ QuickBooks connected</h2><p>Company ID ' + realmId + '. You can close this window.</p><script>setTimeout(()=>window.close(),2500)</script>');
+  res.send('<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;padding:40px"><h2 style="color:#067647">✓ QuickBooks connected</h2><p>Company ID ' + realmId + '. You can close this window.</p><script nonce="' + (res.locals.cspNonce || '') + '">setTimeout(()=>window.close(),2500)</script>');
 }));
 const QB_ENT = { invoice: 'Invoice', creditmemo: 'CreditMemo' };
 async function qboPayments(t, inv) {
@@ -548,7 +559,7 @@ async function qboPayments(t, inv) {
 }
 app.post('/api/qbo', wrap(async (req, res) => {
   const { action, mglRef, payload, entity = 'invoice', qbId, invoiceId, customer, email } = req.body || {};
-  const ENT = QB_ENT[entity]; if (!ENT && action !== 'ping' && action !== 'createEstimate') return res.status(400).json({ error: 'entity must be invoice or creditmemo' });
+  const ENT = Object.hasOwn(QB_ENT, entity) ? QB_ENT[entity] : null; if (!ENT && action !== 'ping' && action !== 'createEstimate') return res.status(400).json({ error: 'entity must be invoice or creditmemo' });
   if (action === 'ping') { const t = await qboToken(); const j = await qbo(t, 'GET', `companyinfo/${QBO_REALM}`); return res.json({ ok: true, company: j.CompanyInfo?.CompanyName, realm: QBO_REALM }); }
   const t = await qboToken(), cache = {};
   if (action === 'createEstimate') {   // quotation module
@@ -574,6 +585,7 @@ app.post('/api/qbo', wrap(async (req, res) => {
     if (action === 'updateInvoice' && qbId) { const curr = (await qbo(t, 'GET', `${entity}/${encodeURIComponent(qbId)}`))[ENT]; j = await qbo(t, 'POST', entity, { ...doc, Id: String(qbId), SyncToken: curr.SyncToken, sparse: false }); }
     else { if (doc.DocNumber) { const dup = await qbo(t, 'GET', `query?query=${encodeURIComponent(`select Id from ${ENT} where DocNumber = '${qq(doc.DocNumber)}'`)}`); if (dup.QueryResponse?.[ENT]?.length) return res.status(409).json({ error: `QuickBooks already has ${ENT} ${doc.DocNumber} (Id ${dup.QueryResponse[ENT][0].Id})` }); } j = await qbo(t, 'POST', entity, doc); }
     const x = j[ENT]; let link = '';
+    if (action === 'createInvoice') await pool.sys('INSERT INTO mgl.qbo_doc (qb_id, entity, created_by) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [String(x.Id), entity, req.user]);
     if (ENT === 'Invoice') { try { link = (await qbo(t, 'GET', `invoice/${x.Id}?include=invoiceLink`)).Invoice?.InvoiceLink || ''; } catch (e) {} }
     await tx(async c => { if (invoiceId) await c.query('UPDATE mgl.invoice SET qb_id=$2, qb_link=COALESCE(NULLIF($3, \'\'), qb_link), qb_synced_at=now() WHERE id=$1', [invoiceId, x.Id, link]); await audit(c, mglRef || null, action === 'createInvoice' ? 'QB_INVOICE_CREATED' : 'QB_INVOICE_UPDATED', { id: x.Id, doc: x.DocNumber, entity, total: x.TotalAmt, customerCreated }, req.user); });
     return res.json({ [ENT]: { Id: x.Id, SyncToken: x.SyncToken, DocNumber: x.DocNumber, Balance: x.Balance ?? x.RemainingCredit, TotalAmt: x.TotalAmt, InvoiceLink: link }, customerId, customerCreated });
@@ -607,6 +619,7 @@ async function drSave(c, o, version, force, user) {
   const cur = await c.query('SELECT version, dr_no, status, payload FROM mgl.dock_receipt WHERE id=$1 FOR UPDATE', [o.id]);
   if (cur.rowCount && !force && version != null && +cur.rows[0].version !== +version) return { id: o.id, conflict: true, version: cur.rows[0].version, record: cur.rows[0].payload };
   let no = String(o.dr_no || o.f?.dr_no || cur.rows[0]?.dr_no || '').trim() || null;
+  if (!okNo(no)) no = null;   // typed number with HTML characters: allocate a clean one
   if (no) { const taken = await c.query('SELECT 1 FROM mgl.dock_receipt WHERE dr_no=$1 AND id<>$2', [no, o.id]); if (taken.rowCount) no = null; }
   if (!no) no = 'MGL-DR-' + String((await c.query("SELECT nextval('mgl.dock_receipt_no_seq') AS v")).rows[0].v).padStart(6, '0');
   const f = { ...(o.f || {}), dr_no: no }, rec = { ...o, dr_no: no, f }, kind = DR_KINDS.includes(o.kind) ? o.kind : 'container';
@@ -648,7 +661,7 @@ app.post('/api/dr/bulk', wrap(async (req, res) => {
   if (!Array.isArray(records) || records.length > 200) return res.status(400).json({ error: 'Send 1–200 records per request' });
   const results = [];
   await tx(async c => {
-    for (const o of records) { if (!o || typeof o.id !== 'string' || o.id.length > 80) continue; results.push(await drSave(c, o, versions[o.id], force, req.user)); }
+    for (const o of records) { if (!o) continue; if (!okId(o.id)) { results.push(idError(o, 'dock receipt')); continue; } results.push(await drSave(c, o, versions[o.id], force, req.user)); }
     await audit(c, null, 'DR_SAVE', { count: results.length, dr: results.slice(0, 50).map(x => x.dr_no) }, req.user);
   });
   res.json({ results });
@@ -675,7 +688,7 @@ app.post('/api/dr/:id/email', wrap(async (req, res) => {
   }
   if (!att.length || total > 12e6) return res.status(400).json({ error: 'Attach 1–3 files, max 12 MB in total' });
   const info = await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, cc: cc.length ? cc : undefined, bcc: process.env.SMTP_BCC || undefined,
-    replyTo: replyTo || undefined, subject: String(subject || 'Dock receipt').slice(0, 300), text: String(text || ''), attachments: att });
+    replyTo: EMAIL_RE.test(replyTo || '') ? replyTo : undefined, subject: String(subject || 'Dock receipt').slice(0, 300), text: String(text || ''), attachments: att });
   const r = await pool.query('SELECT mgl_ref, dr_no FROM mgl.dock_receipt WHERE id=$1', [req.params.id]);
   await pool.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) VALUES ($1,$2,$3,$4)', [r.rows[0]?.mgl_ref || null, 'DR_EMAIL_SENT', JSON.stringify({ dr_no: r.rows[0]?.dr_no, to, cc, subject, files: att.map(a => a.filename), messageId: info.messageId }), req.user]);
   res.json({ ok: true, messageId: info.messageId });
@@ -719,6 +732,7 @@ app.get('/api/mis/reports', wrap(async (req, res) => {
 app.put('/api/mis/reports/:id', wrap(async (req, res) => {
   const b = req.body || {};
   if (!b.name || !b.spec || typeof b.spec !== 'object') return res.status(400).json({ error: 'name and spec are required' });
+  if (!okId(req.params.id)) return res.status(400).json({ error: 'Invalid report id' });
   const own = await pool.query('SELECT owner FROM mgl.mis_report WHERE id = $1', [String(req.params.id).slice(0, 80)]);
   if (own.rowCount && own.rows[0].owner !== req.user && req.auth.role !== 'management') return res.status(403).json({ error: 'Only the person who saved this report (or Management) can change it' });
   await pool.query(`INSERT INTO mgl.mis_report (id, name, description, spec, owner, shared, pinned) VALUES ($1,$2,$3,$4,$5,$6,$7)
@@ -739,8 +753,15 @@ app.post('/api/mis/email', wrap(async (req, res) => {
   if (!mailer) return res.status(501).json({ error: 'Email server (SMTP_*) is not configured on the API' });
   const { to = [], cc = [], subject, text, attachments = [] } = req.body || {};
   if (!to.length || [...to, ...cc].length > 25 || [...to, ...cc].some(e => !EMAIL_RE.test(e))) return res.status(400).json({ error: 'Check the To / Cc addresses' });
+  /* only real PDF / Excel / CSV files leave the company mailbox (checked by content, not just by name) */
   const CT = { pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv' };
-  const att = attachments.slice(0, 3).map(a => ({ filename: String(a.filename || 'report').replace(/[\\/:*?"<>|]/g, '_'), content: Buffer.from(String(a.base64 || ''), 'base64'), contentType: CT[String(a.filename).split('.').pop()] || 'application/octet-stream' }));
+  const att = [];
+  for (const a of attachments.slice(0, 3)) {
+    const ext = String(a?.filename || '').split('.').pop().toLowerCase(), buf = Buffer.from(String(a?.base64 || ''), 'base64');
+    const ok = ext === 'pdf' ? buf.subarray(0, 5).toString() === '%PDF-' : ext === 'xlsx' ? buf.subarray(0, 2).toString() === 'PK' : ext === 'csv' ? !buf.includes(0) : false;
+    if (!ok) return res.status(400).json({ error: `Attachment ${String(a?.filename || '').slice(0, 80)} must be a valid PDF, XLSX or CSV file` });
+    att.push({ filename: String(a.filename).replace(/[\\/:*?"<>|]/g, '_').slice(0, 120), content: buf, contentType: CT[ext] });
+  }
   if (!att.length || att.reduce((n, a) => n + a.content.length, 0) > 15e6) return res.status(400).json({ error: 'Attach 1–3 files, max 15 MB' });
   const info = await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, cc: cc.length ? cc : undefined, subject: String(subject || 'MGL management report').slice(0, 300), text: String(text || ''), attachments: att });
   await pool.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) VALUES (NULL,$1,$2,$3)', ['MIS_REPORT_EMAILED', JSON.stringify({ to, cc, subject, files: att.map(a => a.filename) }), req.user]);
@@ -756,6 +777,7 @@ async function blSave(c, o, version, force, user) {
   const cur = await c.query('SELECT version, status, payload FROM mgl.bl_file WHERE id=$1 FOR UPDATE', [o.id]);
   if (cur.rowCount && !force && version != null && +cur.rows[0].version !== +version) return { id: o.id, conflict: true, version: cur.rows[0].version, record: cur.rows[0].payload };
   const f = o.f || {}, status = BL_STATUS.includes(o.status) ? o.status : 'Draft';
+  if (![o.hbl_no, o.mbl_no, o.si_ref].every(okNo)) return { id: o.id, error: 'HBL / MBL / SI numbers may not contain < > " \' ` or \\' };
   const hbl = String(o.hbl_no || '').replace(/\s+/g, '').toUpperCase() || null;
   if (hbl) { const t = await c.query('SELECT 1 FROM mgl.bl_file WHERE hbl_no=$1 AND id<>$2', [hbl, o.id]); if (t.rowCount) return { id: o.id, error: `HBL number ${hbl} is already used on another file` }; }
   const ref = REF_LOOSE.test(String(o.ref || '').toUpperCase()) ? String(o.ref).toUpperCase() : null;
@@ -789,7 +811,7 @@ app.post('/api/bl/bulk', wrap(async (req, res) => {
   const { records = [], versions = {}, force = false } = req.body || {};
   if (!Array.isArray(records) || records.length > 100) return res.status(400).json({ error: 'Send 1–100 records per request' });
   const results = [];
-  await tx(async c => { for (const o of records) { if (!o || typeof o.id !== 'string' || o.id.length > 80) continue; results.push(await blSave(c, o, versions[o.id], force, req.user)); }
+  await tx(async c => { for (const o of records) { if (!o) continue; if (!okId(o.id)) { results.push(idError(o, 'B/L file')); continue; } results.push(await blSave(c, o, versions[o.id], force, req.user)); }
     await audit(c, null, 'BL_SAVE', { count: results.length, hbl: results.slice(0, 50).map(x => x.hbl_no) }, req.user); });
   res.json({ results });
 }));
@@ -830,25 +852,30 @@ async function invSave(c, o, version, force, user) {
   const cur = await c.query('SELECT version, status, payload FROM mgl.invoice WHERE id=$1 FOR UPDATE', [o.id]);
   if (cur.rowCount && !force && version != null && +cur.rows[0].version !== +version) return { id: o.id, conflict: true, version: cur.rows[0].version, record: cur.rows[0].payload };
   const no = String(o.inv_no || '').trim().slice(0, 40); if (!no) return { id: o.id, error: 'Invoice number is missing' };
+  if (!okNo(no)) return { id: o.id, error: 'Invoice number may not contain < > " \' ` or \\' };
   const taken = await c.query('SELECT 1 FROM mgl.invoice WHERE inv_no=$1 AND id<>$2', [no, o.id]); if (taken.rowCount) return { id: o.id, error: `Invoice number ${no} is already used` };
   const recips = (o.recipients || []).filter(r => r && r.email); if (recips.length > 12) return { id: o.id, error: 'Maximum 12 email IDs per invoice' };
   const status = INV_STATUS.includes(o.status) ? o.status : 'Draft', type = o.type === 'Credit note' ? 'Credit note' : 'Invoice';
   const T = o.totals || {}, s = o.ship || {}, bt = o.bill_to || {};
   const ref = REF_LOOSE.test(String(o.ref || '').toUpperCase()) ? String(o.ref).toUpperCase() : null;
   const pays = (o.payments || []).filter(p => p && n(p.amount)).slice(0, 100), paid = pays.reduce((a, p) => a + n(p.amount), 0);
+  /* QuickBooks link from the browser: accepted only for an id this server created and no other invoice uses */
+  let qbId = o.qb?.id ? String(o.qb.id).slice(0, 40) : null;
+  if (qbId && (!(await pool.sys('SELECT 1 FROM mgl.qbo_doc WHERE qb_id = $1', [qbId])).rowCount || (await pool.sys('SELECT 1 FROM mgl.invoice WHERE qb_id = $1 AND id <> $2', [qbId, o.id])).rowCount)) qbId = null;
+  const qbLink = /^https:\/\/[^\s<>"']+$/i.test(o.qb?.link || '') ? String(o.qb.link).slice(0, 500) : null;
   const r = await c.query(`INSERT INTO mgl.invoice (id, inv_no, inv_type, status, mgl_ref, customer, customer_email, inv_date, due_date, terms, currency, display_mode, subtotal, tax, total, paid, balance, cost, profit,
       carrier, booking_no, bl_no, containers, pol, pod, etd, recipients, qb_id, qb_link, sent_at, paid_at, payload, created_by, updated_by)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$33)
     ON CONFLICT (id) DO UPDATE SET inv_no=EXCLUDED.inv_no, inv_type=EXCLUDED.inv_type, status=EXCLUDED.status, mgl_ref=EXCLUDED.mgl_ref, customer=EXCLUDED.customer, customer_email=EXCLUDED.customer_email,
       inv_date=EXCLUDED.inv_date, due_date=EXCLUDED.due_date, terms=EXCLUDED.terms, currency=EXCLUDED.currency, display_mode=EXCLUDED.display_mode, subtotal=EXCLUDED.subtotal, tax=EXCLUDED.tax, total=EXCLUDED.total,
       paid=EXCLUDED.paid, balance=EXCLUDED.balance, cost=EXCLUDED.cost, profit=EXCLUDED.profit, carrier=EXCLUDED.carrier, booking_no=EXCLUDED.booking_no, bl_no=EXCLUDED.bl_no, containers=EXCLUDED.containers,
-      pol=EXCLUDED.pol, pod=EXCLUDED.pod, etd=EXCLUDED.etd, recipients=EXCLUDED.recipients, qb_id=COALESCE(EXCLUDED.qb_id, mgl.invoice.qb_id), qb_link=COALESCE(EXCLUDED.qb_link, mgl.invoice.qb_link),
+      pol=EXCLUDED.pol, pod=EXCLUDED.pod, etd=EXCLUDED.etd, recipients=EXCLUDED.recipients, qb_id=COALESCE(mgl.invoice.qb_id, EXCLUDED.qb_id), qb_link=COALESCE(EXCLUDED.qb_link, mgl.invoice.qb_link),
       sent_at=EXCLUDED.sent_at, paid_at=EXCLUDED.paid_at, payload=EXCLUDED.payload, updated_by=EXCLUDED.updated_by, updated_at=now(), version=mgl.invoice.version+1
     RETURNING version`,
     [o.id, no, type, status, ref, String(bt.company || '').slice(0, 200) || null, (recips.find(x => x.role === 'to' && x.on) || recips[0])?.email || null, dOrNull(o.date), dOrNull(o.due), o.terms || null,
       /^[A-Z]{3}$/.test(o.currency || '') ? o.currency : 'USD', ['breakup', 'grouped', 'lumpsum'].includes(o.display?.mode) ? o.display.mode : 'breakup',
       n(T.subtotal), n(T.tax), n(T.total ?? o.total), paid, n(T.balance ?? o.balance), n(T.cost), n(T.profit), s.carrier || null, s.booking_no || null, s.bl_no || null, s.containers || null, s.pol || null, s.pod || null, dOrNull(s.etd),
-      recips.length, o.qb?.id || null, o.qb?.link || null, o.sent_at || null, status === 'Paid' ? dOrNull(pays.map(p => p.date).sort().pop()) : null, JSON.stringify(o), user]);
+      recips.length, qbId, qbLink, o.sent_at || null, status === 'Paid' ? dOrNull(pays.map(p => p.date).sort().pop()) : null, JSON.stringify(o), user]);
   await c.query('DELETE FROM mgl.invoice_line WHERE invoice_id=$1', [o.id]);
   for (const [k, l] of (o.lines || []).filter(l => l && (l.desc || n(l.rate))).slice(0, 200).entries())
     await c.query('INSERT INTO mgl.invoice_line (invoice_id, line_no, charge_code, section, description, qty, rate, currency, amount, cost, taxable) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
@@ -869,7 +896,7 @@ app.post('/api/invoices/bulk', wrap(async (req, res) => {
   const { records = [], versions = {}, force = false } = req.body || {};
   if (!Array.isArray(records) || records.length > 100) return res.status(400).json({ error: 'Send 1–100 records per request' });
   const results = [];
-  await tx(async c => { for (const o of records) { if (!o || typeof o.id !== 'string' || o.id.length > 80) continue; await c.query('SAVEPOINT s'); try { results.push(await invSave(c, o, versions[o.id], force, req.user)); await c.query('RELEASE SAVEPOINT s'); } catch (e) { await c.query('ROLLBACK TO SAVEPOINT s'); results.push({ id: o.id, error: e.code === '42501' ? `No access to ${o.ref || 'this job'} — it belongs to another user or team` : e.message }); } }
+  await tx(async c => { for (const o of records) { if (!o) continue; if (!okId(o.id)) { results.push(idError(o, 'invoice')); continue; } await c.query('SAVEPOINT s'); try { results.push(await invSave(c, o, versions[o.id], force, req.user)); await c.query('RELEASE SAVEPOINT s'); } catch (e) { await c.query('ROLLBACK TO SAVEPOINT s'); results.push({ id: o.id, error: e.code === '42501' ? `No access to ${o.ref || 'this job'} — it belongs to another user or team` : e.message }); } }
     await audit(c, null, 'INVOICE_SAVE', { count: results.length, inv: results.slice(0, 50).map(x => x.inv_no) }, req.user); });
   res.json({ results });
 }));

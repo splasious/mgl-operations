@@ -79,10 +79,23 @@ Put HTTPS in front of the API (nginx, Caddy, IIS, or your cloud's load balancer)
 - State-changing requests must be same-origin JSON.
 - 500 errors return a reference code only; the details stay in the server log.
 
+**Security hardening (sql/012–013)**
+- **Strict script policy.** Scripts run only from this server or with a one-time nonce stamped on each page per request (no `'unsafe-inline'`, `script-src-attr 'none'`). Injected markup such as `onerror=` or `javascript:` links cannot run. Pages must not use inline `on…=` handlers.
+- **Record ids** sent by the browser must be plain (`A-Z a-z 0-9 - _ . :`, 80 characters at most). Document numbers (invoice, HBL/MBL, DR, CRM code) may not contain `< > " ' \``. Carrier portal links must be `http(s)`.
+- **QuickBooks links.** An invoice can only be linked to a QuickBooks id that this server created (`mgl.qbo_doc`), and each id to one invoice.
+- **Two-step sign-in (TOTP).** Each user can turn it on under **My account**: scan the QR code with Microsoft Authenticator, Google Authenticator or 1Password, then keep the 10 one-time recovery codes.
+  - Set `MFA_REQUIRED_ROLES=management` (or `management,director,employee`) to make it mandatory. Users in those roles must set it up before they can work, and cannot turn it off.
+  - Management can reset it for a user who lost their phone (**Users & teams → Edit → Reset two-step sign-in**).
+  - `node server.js --create-admin …` also clears it, as the break-glass for a locked-out Management account.
+- More rate limits: changing your password allows 10 attempts per 15 minutes; two-step codes allow 5 per sign-in, and wrong codes count towards the account lock.
+- Management report emails accept real PDF, XLSX and CSV attachments only.
+- `DEMO_SEED=1` creates demo users only when `DEMO_PASSWORD` is set. There is no default password in the code.
+
 | Route | Purpose |
 |---|---|
-| `POST /api/auth/login`, `/logout`, `/forgot`, `/reset` | Sign-in, sign-out, password reset |
+| `POST /api/auth/login`, `/mfa`, `/logout`, `/forgot`, `/reset` | Sign-in (then the two-step code when it is on), sign-out, password reset |
 | `GET /api/auth/me`, `POST /api/auth/password`, `/logout-all` | Current user, change password, sign out everywhere |
+| `POST /api/auth/mfa/setup`, `/enable`, `/disable`, `/recovery` | Two-step sign-in: start set-up (password), confirm with a code, turn off, new recovery codes |
 | `GET /api/portal/summary`, `/api/portal/people` | Home KPIs and team table, each for the caller's scope |
 | `POST /api/jobs/:ref/owner` | Reassign a job and its linked records (Team Director within the team, Management anywhere) |
 | `/api/admin/users`, `/teams`, `/unassigned`, `/assign`, `/transfer`, `/logins` | Management only |

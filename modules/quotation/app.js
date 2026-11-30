@@ -400,7 +400,7 @@ function renderMetrics() {
   if (m === 'AIR') cells.push(['Volumetric (÷6000)', Math.round(x.cbm * 166.67).toLocaleString() + ' kg'], ['Chargeable weight', x.chg.toLocaleString() + ' kg', 1]);
   $('#metrics').innerHTML = cells.map(([k, v, h]) => `<div class="${h ? 'hl' : ''}"><small>${k}</small><strong>${v}</strong></div>`).join('');
 }
-function codeOpts(sec, cur) { const tr = isTruck(R.quote); return CC.filter(c => c.sec === sec && (c.code === cur || (tr ? TRUCK_OK.has(c.code) : !TRUCK_ONLY.has(c.code)))).map(c => `<option value="${c.code}" ${c.code === cur ? 'selected' : ''}>${c.code} — ${esc(c.name)}</option>`).join('') + `<option value="OTH" ${cur === 'OTH' ? 'selected' : ''}>OTH — Other</option>`; }
+function codeOpts(sec, cur) { const tr = isTruck(R.quote); return CC.filter(c => c.sec === sec && (c.code === cur || (tr ? TRUCK_OK.has(c.code) : !TRUCK_ONLY.has(c.code)))).map(c => `<option value="${esc(c.code)}" ${c.code === cur ? 'selected' : ''}> ${esc(c.code)} — ${esc(c.name)}</option>`).join('') + `<option value="OTH" ${cur === 'OTH' ? 'selected' : ''}>OTH — Other</option>`; }
 let CHG = 0;   // carrier option that toolbar actions (standard charges, suggestions) apply to
 const arrOf = i => { const q = R.quote; if (i > 0 && q.options?.[i]) return (q.options[i].charges ||= []); return q.charges; };
 function chgArr() { return arrOf(CHG); }
@@ -1042,7 +1042,7 @@ function renderReports() {
     ['Won value (USD)', U(won.reduce((s, r) => s + r.sellUSD, 0))], ['Won profit (USD)', U(won.reduce((s, r) => s + r.profitUSD, 0))], ['Avg margin (won)', won.length ? r2(won.reduce((s, r) => s + r.margin, 0) / won.length) + '%' : '—']];
   $('#kpis').innerHTML = K.map(([k, v]) => `<div class="kpi"><small>${k}</small><strong>${v}</strong></div>`).join('');
   const pc = s => s === 'Accepted' ? 'ok' : ['Rejected', 'Expired'].includes(s) ? 'bad' : s === 'Sent' ? 'blue' : '';
-  $('#rbody').innerHTML = rows.length ? rows.map(r => `<tr><td class="ref" data-open="${esc(r.ref)}">${esc(r.ref)}</td><td>Q${r.rev}</td><td>${fmtD(r.date)}</td><td>${fmtD(r.valid)}</td><td>${esc(r.client)}</td><td>${r.mode}</td><td>${esc(r.lane)}</td><td>${esc(r.eq)}</td><td>${esc(r.carrier)}</td><td><span class="pill ${pc(r.qstatus)}">${r.qstatus}</span></td><td class="n">${money(r.sell, r.cur)}</td><td class="n">${money(r.buy, r.cur)}</td><td class="n" style="color:${r.profit < 0 ? 'var(--danger)' : ''}">${money(r.profit, r.cur)}</td><td class="n">${r.margin}%</td><td>${esc(r.sales)}</td><td>${esc(r.qb) || '—'}</td></tr>`).join('') : `<tr><td colspan="16"><div class="empty">No quotations match these filters.</div></td></tr>`;
+  $('#rbody').innerHTML = rows.length ? rows.map(r => `<tr><td class="ref" data-open="${esc(r.ref)}">${esc(r.ref)}</td><td>Q${esc(r.rev)}</td><td>${fmtD(r.date)}</td><td>${fmtD(r.valid)}</td><td>${esc(r.client)}</td><td>${esc(r.mode)}</td><td>${esc(r.lane)}</td><td>${esc(r.eq)}</td><td>${esc(r.carrier)}</td><td><span class="pill ${pc(r.qstatus)}">${esc(r.qstatus)}</span></td><td class="n">${money(r.sell, r.cur)}</td><td class="n">${money(r.buy, r.cur)}</td><td class="n" style="color:${r.profit < 0 ? 'var(--danger)' : ''}">${money(r.profit, r.cur)}</td><td class="n">${esc(r.margin)}%</td><td>${esc(r.sales)}</td><td>${esc(r.qb) || '—'}</td></tr>`).join('') : `<tr><td colspan="16"><div class="empty">No quotations match these filters.</div></td></tr>`;
   $('#rcount').textContent = `${rows.length} of ${Object.keys(FILES).length} quotations`;
 }
 function exportCSV() {
@@ -1054,7 +1054,7 @@ function exportCSV() {
 /* ======================= settings ======================= */
 function renderSettings() {
   $('#fx').innerHTML = CUR.map(c => `<label class="f"><span>1 ${c} =</span><input type="number" step="any" data-s="fx.${c}" ${c === 'USD' ? 'readonly' : ''}><small class="hint">USD</small></label>`).join('');
-  $('#qbmap').innerHTML = CC.concat([{ code: 'OTH', name: 'Other' }]).map(c => `<label class="f"><span>${c.code} · ${esc(c.name)}</span><input data-s="qb.map.${c.code}" placeholder="${esc(S.qb.defItem || 'QB item name or ID')}"></label>`).join('');
+  $('#qbmap').innerHTML = CC.concat([{ code: 'OTH', name: 'Other' }]).map(c => `<label class="f"><span> ${esc(c.code)} · ${esc(c.name)}</span><input data-s="qb.map.${esc(c.code)}" placeholder="${esc(S.qb.defItem || 'QB item name or ID')}"></label>`).join('');
   $$('[data-s]').forEach(el => { const v = getP(S, el.dataset.s); if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? ''; });
   $('#refpreview').textContent = apiOn() ? 'issued by PostgreSQL (mgl.next_mgl_ref)' : refFor(Math.max(1, parseInt(S.nextSeq) || 1));
   $('#st-note').hidden = !apiOn();

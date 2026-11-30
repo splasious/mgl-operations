@@ -3,7 +3,7 @@
  * Fictional customers and references only. */
 'use strict';
 const http = require('http');
-const PW = process.env.DEMO_PASSWORD || 'MglDemo-2026';
+const PW = process.env.DEMO_PASSWORD;   // set DEMO_PASSWORD (10+ chars) to create demo users — no default password in the code
 const D = 'mgl-demo.com';
 const PEOPLE = [
   ['Priya Nair', 'director.mumbai', 'director', 'Team Mumbai', 'Team Director — Mumbai'],
@@ -35,7 +35,7 @@ const JOBS = [
   ['director.miami', 'MGL-2026-01053', 'Doral Wholesale', 'N. Alvarez', 'FCL', 'Miami, FL', 'Jebel Ali, UAE', 'Hapag-Lloyd', '40HC', 1, 'Accepted', 35, [['OFR', 'F', 'Ocean freight', 'Per container', 3300, 2780]], { booking: 1, dr: 1 }]
 ];
 async function seed(app, pool) {
-  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
+  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD || !PW) return;
   // several serverless instances can start together: only the one that gets this lock seeds
   const got = (await pool.sys("SELECT pg_try_advisory_lock(7342002) AS ok")).rows[0].ok;   // session lock on a pooled connection; released when it idles out
   if (!got) return;
@@ -97,7 +97,7 @@ const LANES = {
 const CARR = { FCL: ['MSC', 'Maersk', 'CMA CGM', 'Hapag-Lloyd', 'ONE', 'Evergreen', 'COSCO'], OOG: ['Maersk', 'Hapag-Lloyd', 'MSC'], BB: ['BBC Chartering', 'AAL Shipping'], AIR: ['Emirates SkyCargo', 'Qatar Airways Cargo', 'Lufthansa Cargo', 'Turkish Cargo', 'Atlas Air'], RORO: ['Grimaldi', 'Höegh Autoliners', 'Wallenius Wilhelmsen'], LCL: ['ECU Worldwide', 'Shipco Transport', 'Vanguard Logistics'] };
 const CUSTOMERS = ['Global Falcons Inc.', 'Sunrise Auto Traders', 'Gulf Trading Co.', 'Andes Machinery SA', 'Caribe Foods Inc', 'Atlas Medical Supply', 'Lone Star Motors', 'Brickell Electronics', 'Keystone Tires', 'Pan-American Steel', 'Coral Gables Pharma', 'Doral Wholesale', 'Delta Agro Export', 'Everglades Marine', 'Hudson Valley Paper', 'Liberty Auto Parts', 'Garden State Plastics', 'Bayonne Chemicals', 'Empire Textiles LLC', 'Patriot Machinery', 'Summit Medical Devices', 'Atlantic Solar Supply', 'Jersey Shore Seafood', 'Tri-State Electronics', 'Meridian Furniture', 'Northstar Heavy Equipment', 'Pacific Rim Traders', 'Horizon Pharma Export', 'Crescent Food Ingredients', 'Union Steel Products'];
 async function seedBulk(app, pool) {
-  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
+  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD || !PW) return;
   if (!(await pool.sys("SELECT pg_try_advisory_lock(7342003) AS ok")).rows[0].ok) return;
   if ((await pool.sys("SELECT 1 FROM mgl.app_setting WHERE key = 'demo_bulk_v1'")).rowCount) return;
   if (!(await pool.sys('SELECT 1 FROM mgl.app_user WHERE lower(email) = $1', ['asha@' + D])).rowCount) return;
@@ -177,7 +177,7 @@ async function seedBulk(app, pool) {
 
 /* ---------- CRM: customers + vendor network (runs once, marker demo_crm_v1) ---------- */
 async function seedCrm(app, pool) {
-  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
+  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD || !PW) return;
   if (!(await pool.sys("SELECT pg_try_advisory_lock(7342004) AS ok")).rows[0].ok) return;
   if ((await pool.sys("SELECT 1 FROM mgl.app_setting WHERE key = 'demo_crm_v1'")).rowCount) return;
   if (!(await pool.sys('SELECT 1 FROM mgl.app_user WHERE lower(email) = $1', ['asha@' + D])).rowCount) return;
@@ -203,7 +203,7 @@ async function seedCrm(app, pool) {
 }
 /* ---------- US trucking + import shipments (runs once, marker demo_trk_imp_v1) ---------- */
 async function seedTruckImport(app, pool) {
-  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
+  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD || !PW) return;
   if (!(await pool.sys("SELECT pg_try_advisory_lock(7342005) AS ok")).rows[0].ok) return;
   if ((await pool.sys("SELECT 1 FROM mgl.app_setting WHERE key = 'demo_trk_imp_v1'")).rowCount) return;
   if (!(await pool.sys('SELECT 1 FROM mgl.app_user WHERE lower(email) = $1', ['asha@' + D])).rowCount) return;
@@ -285,7 +285,7 @@ async function seedTruckImport(app, pool) {
 
 /* ---------- sample quote with carrier options (MSC proposed, Maersk + OOCL alternatives) — marker demo_carrier_opts_v1 ---------- */
 async function seedCarrierOptions(app, pool) {
-  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
+  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD || !PW) return;
   if ((await pool.sys("SELECT 1 FROM mgl.app_setting WHERE key = 'demo_carrier_opts_v2'")).rowCount) return;
   if (!(await pool.sys('SELECT 1 FROM mgl.app_user WHERE lower(email) = $1', ['asha@' + D])).rowCount) return;
   if (!(await pool.sys("SELECT pg_try_advisory_lock(7342007) AS ok")).rows[0].ok) return;

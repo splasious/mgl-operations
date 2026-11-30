@@ -16,6 +16,8 @@
       o.storage = Object.assign({}, o.storage || {}, { mode: 'api', url: location.origin, key: '', user: me.email });
       o.me = me.name; if (k === 'mgl_mis_settings') o.source = 'api';
       if (o.ai && /\/api\/ai$/.test(o.ai.endpoint || '')) o.ai.endpoint = '';
+      if (o.ai && o.ai.key) o.ai.key = '';   // keys stay on the server — never keep one in browser storage
+      if (o.qb && o.qb.key) o.qb.key = '';
       localStorage.setItem(k, JSON.stringify(o));
     });
   } catch (e) {}
@@ -49,7 +51,7 @@
     if (nav && !nav.querySelector('.mgl-navhome')) { var nh = document.createElement('a'); nh.className = 'mgl-navhome'; nh.href = '/'; nh.textContent = '⌂ Portal — all modules'; nav.insertBefore(nh, nav.firstChild); }
     // storage is managed by the login now: hide the old "browser only / API key" settings
     var hide = function () {
-      document.querySelectorAll('[data-s="storage.mode"],[data-s="storage.url"],[data-s="storage.key"],[data-s="storage.user"],[data-s="source"],[data-s="me"]').forEach(function (el) { var c = el.closest('.f, label'); if (c) c.classList.add('mgl-hide'); });
+      document.querySelectorAll('[data-s="storage.mode"],[data-s="storage.url"],[data-s="storage.key"],[data-s="storage.user"],[data-s="source"],[data-s="me"],[data-s="ai.key"],[data-s="qb.key"]').forEach(function (el) { var c = el.closest('.f, label'); if (c) c.classList.add('mgl-hide'); });
       document.querySelectorAll('[data-act="demo"],[data-act="live"],[data-act="st-upload"]').forEach(function (el) { el.classList.add('mgl-hide'); });
       document.querySelectorAll('[data-s="storage.mode"]').forEach(function (el) { var c = el.closest('.card'); var p = c && c.querySelector('p.note'); if (p && !p.dataset.mgl) { p.dataset.mgl = 1; p.innerHTML = 'Signed in as <b>' + esc(me.name) + '</b> (' + esc(me.role_label) + (me.team ? ', ' + esc(me.team) : '') + '). All data is saved to the MGL PostgreSQL server; you see ' + (me.role === 'management' ? 'every team' : me.role === 'director' ? 'your own and your team members\' jobs' : 'your own jobs') + '. Customers and vendors in the CRM are shared by everyone.'; } });
     };

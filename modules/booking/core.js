@@ -74,7 +74,7 @@
   function renderCarriers(el) {
     carrierEl = el;
     if (el.nextElementSibling && el.nextElementSibling.classList.contains('carrier-actions')) el.nextElementSibling.remove();
-    el.innerHTML = sortedCarriers().map(c => `<label class="carrier" data-cid="${esc(c.id)}" data-modes="${c.modes.join(' ')}"><input type="checkbox" name="carriers" value="${c.id}"><span class="cmark">${esc(c.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase())}</span><span class="ctext"><span class="cname">${esc(c.name)}</span><small>${esc(c.full)}</small></span></label>`).join('');
+    el.innerHTML = sortedCarriers().map(c => `<label class="carrier" data-cid="${esc(c.id)}" data-modes="${esc(c.modes.join(' '))}"><input type="checkbox" name="carriers" value="${esc(c.id)}"><span class="cmark">${esc(c.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase())}</span><span class="ctext"><span class="cname">${esc(c.name)}</span><small>${esc(c.full)}</small></span></label>`).join('');
     const bar = document.createElement('div');
     bar.className = 'carrier-actions';
     bar.innerHTML = `<button type="button" class="linkbtn" data-sel="all">Select all</button><button type="button" class="linkbtn" data-sel="none">Clear</button><button type="button" class="linkbtn" data-sel="hidden" hidden></button><a href="#" class="linkbtn" data-nav="carriers" title="Hide, show and reorder carriers for your own booking screen">⚙ Customize list</a><span class="ccount"></span>`;

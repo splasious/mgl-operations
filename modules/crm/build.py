@@ -132,7 +132,7 @@ EXTRA = '''
 '''
 
 body = f'''<div class="sticky"><header class="top"><a class="logo" href="#" data-nav="dash" aria-label="Miami Global Lines — CRM"><img class="brandlogo" src="data:image/png;base64,{LOGO}" alt="MGL — Miami Global Lines"><span class="modtag">CRM<br>Database</span></a>
-<div class="search"><input id="gsearch" placeholder="Search companies, contacts, codes…" aria-label="Search" onkeydown="if(event.key==='Enter'){{document.querySelector('[data-nav=orgs]').click();setTimeout(()=>{{const q=document.getElementById('f-q');q.value=this.value;q.dispatchEvent(new Event('input',{{bubbles:true}}))}},50)}}"></div>
+<div class="search"><input id="gsearch" placeholder="Search companies, contacts, codes…" aria-label="Search" data-gnav="orgs"></div>
 <span class="sp"></span><span class="saved" id="saved"></span><button class="btn" data-nav="import">⬆ Import</button><button class="btn btn-p" data-act="new">＋ New company</button></header></div>
 <div class="layout"><nav class="nav"><div class="grp">CRM</div>{nav}<div class="grp">Admin</div><a href="#" data-nav="settings">{I["settings"]}Settings &amp; API</a></nav>
 <main class="main">{v_dash}{v_orgs}{v_org}{v_contacts}{v_acts}{v_import}{v_reports}{v_settings}</main>{aside}</div>

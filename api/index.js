@@ -4,6 +4,6 @@
 const app = require('../server/server.js');
 module.exports = async (req, res) => {
   try { await app.ready(); }
-  catch (e) { console.error(e); res.statusCode = 503; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.end('MGL Operations is starting up or the database is unavailable: ' + e.message); }
+  catch (e) { console.error(e); res.statusCode = 503; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.end('MGL Operations is starting up or the database is unavailable — please try again in a minute.'); }
   return app(req, res);
 };

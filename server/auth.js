@@ -55,7 +55,22 @@ const needsRehash = stored => !String(stored || '').startsWith(`scrypt2$${SCRYPT
 const pwProblem = pw => { pw = String(pw || ''); if (pw.length < 10) return 'Password must be at least 10 characters'; if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Password must contain letters and numbers'; if (pw.length > 200) return 'Password is too long'; return null; };
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const tempPassword = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; let s = ''; const b = crypto.randomBytes(14); for (const x of b) s += A[x % A.length]; return s.slice(0, 4) + '-' + s.slice(4, 8) + '-' + s.slice(8, 12) + '7'; };
-const cookies = req => Object.fromEntries(String(req.headers.cookie || '').split(';').map(s => s.trim().split('=')).filter(p => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
+/* Split an HTML page at each real <script tag the way a browser parses it (a script's text runs to the first
+ * </script), so a nonce can be added to every script tag without touching '<script' text inside inline code. */
+function scriptSplit(html) {
+  const low = html.toLowerCase(), parts = []; let i = 0, from = 0;
+  for (;;) {
+    const j = low.indexOf('<script', i); if (j < 0) break;
+    const ch = low.charAt(j + 7);
+    if (ch !== '>' && !/\s/.test(ch)) { i = j + 7; continue; }
+    parts.push(html.slice(from, j + 7)); from = j + 7;
+    const end = low.indexOf('</script', j + 7); if (end < 0) break;
+    i = end + 8;
+  }
+  parts.push(html.slice(from));
+  return parts;
+}
+const cookies = req =>Object.fromEntries(String(req.headers.cookie || '').split(';').map(s => s.trim().split('=')).filter(p => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
 const ipOf = req => String(req.ip || req.socket?.remoteAddress || '').slice(0, 60);
 
 /* ---------- rate limits (shared by every server instance: counted in PostgreSQL) ---------- */
@@ -65,6 +80,24 @@ async function hit(pool, key, max, windowSec) {
   if (Math.random() < 0.01) pool.sys('DELETE FROM mgl.rate_limit WHERE bucket < $1', [Math.floor(Date.now() / 1000 / 86400) * 86400 / 60 - 1440]).catch(() => {});
   return r.rows[0].n <= max;
 }
+/* ---------- two-step sign-in: TOTP (RFC 6238 — 6 digits, 30 s, SHA-1; Microsoft / Google Authenticator, 1Password …) ---------- */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const b32enc = buf => { let bits = 0, v = 0, out = ''; for (const x of buf) { v = ((v << 8) | x) & 0xffff; bits += 8; while (bits >= 5) { out += B32[(v >>> (bits - 5)) & 31]; bits -= 5; } } if (bits) out += B32[(v << (5 - bits)) & 31]; return out; };
+const b32dec = s => { let bits = 0, v = 0; const out = []; for (const ch of String(s).toUpperCase().replace(/[^A-Z2-7]/g, '')) { v = ((v << 5) | B32.indexOf(ch)) & 0xffff; bits += 5; if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; } } return Buffer.from(out); };
+const totpAt = (secret, step) => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(step)); const h = crypto.createHmac('sha1', b32dec(secret)).update(b).digest(), o = h[h.length - 1] & 15; return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0'); };
+/* the accepted 30-second step (one step either side for clock drift) — never one at or before lastStep, so a code works once */
+function totpStep(secret, code, lastStep) {
+  code = String(code || '').replace(/\s/g, ''); if (!secret || !/^\d{6}$/.test(code)) return null;
+  const now = Math.floor(Date.now() / 30000);
+  for (const st of [now - 1, now, now + 1]) if (st > (+lastStep || 0) && crypto.timingSafeEqual(Buffer.from(totpAt(secret, st)), Buffer.from(code))) return st;
+  return null;
+}
+const normRc = c => String(c || '').toLowerCase().replace(/[^0-9a-f]/g, '');
+const recoveryCodes = () => Array.from({ length: 10 }, () => { const h = crypto.randomBytes(5).toString('hex'); return h.slice(0, 5) + '-' + h.slice(5); });
+/* MFA_REQUIRED_ROLES=management (or management,director,employee): those users must set up two-step sign-in before working */
+const MFA_ROLES = String(process.env.MFA_REQUIRED_ROLES || '').toLowerCase().split(/[\s,]+/).filter(r => ROLES.includes(r));
+const mfaRequired = u => MFA_ROLES.includes(u.role) && !u.mfa;
+const NO_MFA = 'mfa_secret = NULL, mfa_pending = NULL, mfa_recovery = NULL, mfa_last_step = NULL, mfa_enabled_at = NULL';
 const tooMany = (res, what) => res.status(429).json({ error: `Too many ${what} — please wait a few minutes and try again` });
 
 /* ---------- main setup ---------- */
@@ -76,17 +109,17 @@ function setup(app, pool, { mailer, publicDir }) {
 
   async function sessionUser(req) {
     const tok = cookies(req)[COOKIE]; if (!tok || tok.length > 100) return null;
-    const r = await pool.sys(`SELECT s.token_hash, s.last_seen, u.id, u.email, u.name, u.role, u.team_id, u.title, u.must_change, t.name AS team
+    const r = await pool.sys(`SELECT s.token_hash, s.last_seen, u.id, u.email, u.name, u.role, u.team_id, u.title, u.must_change, (u.mfa_secret IS NOT NULL) AS mfa, t.name AS team
       FROM mgl.app_session s JOIN mgl.app_user u ON u.id = s.user_id LEFT JOIN mgl.team t ON t.id = u.team_id
       WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen > now() - make_interval(mins => $2) AND u.active`, [sha(tok), IDLE_MIN]);
     const u = r.rows[0]; if (!u) return null;
     if (Date.now() - new Date(u.last_seen) > 60000) pool.sys('UPDATE mgl.app_session SET last_seen = now() WHERE token_hash = $1', [u.token_hash]).catch(() => {});
     delete u.token_hash; delete u.last_seen; return u;
   }
-  const meJson = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_label: ROLE_LABEL[u.role], team_id: u.team_id, team: u.team || null, title: u.title || '', must_change: !!u.must_change });
+  const meJson = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_label: ROLE_LABEL[u.role], team_id: u.team_id, team: u.team || null, title: u.title || '', must_change: !!u.must_change, mfa: !!u.mfa, mfa_required: mfaRequired(u) });
 
   /* ---- guard for everything else under /api ---- */
-  const OPEN = new Set(['/auth/login', '/auth/logout', '/auth/forgot', '/auth/reset', '/qbo/callback']);
+  const OPEN = new Set(['/auth/login', '/auth/mfa', '/auth/logout', '/auth/forgot', '/auth/reset', '/qbo/callback']);
   const GUARDS = [   // company-level actions
     ['PUT', /^\/settings$/, ['management'], 'Only Management can change company-wide settings'],
     ['PUT', /^\/mis\/targets$/, ['management'], 'Only Management can set targets'],
@@ -104,6 +137,7 @@ function setup(app, pool, { mailer, publicDir }) {
     let u; try { u = await sessionUser(req); } catch (e) { console.error(e); return res.status(503).json({ error: 'Database unavailable' }); }
     if (!u) return res.status(401).json({ error: 'Please sign in', login: '/login.html' });
     if (u.must_change && !['/auth/me', '/auth/password'].includes(req.path)) return res.status(403).json({ error: 'Please change your temporary password first', change: '/portal.html#account' });
+    if (mfaRequired(u) && !['/auth/me', '/auth/password', '/auth/mfa/setup', '/auth/mfa/enable', '/auth/logout-all'].includes(req.path)) return res.status(403).json({ error: 'Please turn on two-step sign-in first (My account)', change: '/portal.html#account' });
     for (const [m, re, roles, msg] of GUARDS) if ((m === 'ALL' || m === req.method) && re.test(req.path) && !roles.includes(u.role)) return res.status(403).json({ error: msg });
     const outbound = req.method === 'POST' && (/\/email$/.test(req.path) || req.path === '/email' || /\/submit$/.test(req.path) || /\/inttra$/.test(req.path));
     if (outbound && !(await hit(pool, 'mail-user:' + u.id, 60, 3600))) return tooMany(res, 'emails / carrier submissions this hour');
@@ -127,15 +161,51 @@ function setup(app, pool, { mailer, publicDir }) {
         await log(false, !u ? 'unknown email' : !good ? 'wrong password' : 'inactive');
         return res.status(401).json({ error: 'Email or password is not correct' });
       }
-      const token = crypto.randomBytes(32).toString('base64url');
-      await pool.sys(`INSERT INTO mgl.app_session (token_hash, user_id, expires_at, ip, user_agent) VALUES ($1,$2, now() + make_interval(hours => $3), $4, $5)`, [sha(token), u.id, MAX_HOURS, ip, String(req.get('user-agent') || '').slice(0, 300)]);
-      await pool.sys('UPDATE mgl.app_user SET failed_logins = 0, locked_until = NULL, last_login = now() WHERE id = $1', [u.id]);
-      await pool.sys('DELETE FROM mgl.app_session WHERE expires_at < now() OR last_seen < now() - interval \'7 days\'').catch(() => {});
-      await log(true, null);
       if (needsRehash(u.pass_hash)) pool.sys('UPDATE mgl.app_user SET pass_hash = $2 WHERE id = $1', [u.id, await hashPw(pw)]).catch(() => {});
-      setCookie(req, res, token, MAX_HOURS * 3600);
-      const team = u.team_id ? (await pool.sys('SELECT name FROM mgl.team WHERE id = $1', [u.team_id])).rows[0]?.name : null;
-      res.json({ ok: true, me: meJson({ ...u, team }) });
+      if (u.mfa_secret) {   // two-step sign-in: the password alone does not open a session
+        const ticket = crypto.randomBytes(32).toString('base64url');
+        await pool.sys(`INSERT INTO mgl.mfa_challenge (token_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '5 minutes')`, [sha(ticket), u.id]);
+        pool.sys('DELETE FROM mgl.mfa_challenge WHERE expires_at < now()').catch(() => {});
+        return res.json({ ok: true, mfa: true, ticket });
+      }
+      await log(true, null);
+      await startSession(req, res, u, ip);
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Sign-in failed — please try again' }); }
+  });
+  async function startSession(req, res, u, ip) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    await pool.sys(`INSERT INTO mgl.app_session (token_hash, user_id, expires_at, ip, user_agent) VALUES ($1,$2, now() + make_interval(hours => $3), $4, $5)`, [sha(token), u.id, MAX_HOURS, ip, String(req.get('user-agent') || '').slice(0, 300)]);
+    await pool.sys('UPDATE mgl.app_user SET failed_logins = 0, locked_until = NULL, last_login = now() WHERE id = $1', [u.id]);
+    await pool.sys('DELETE FROM mgl.app_session WHERE expires_at < now() OR last_seen < now() - interval \'7 days\'').catch(() => {});
+    setCookie(req, res, token, MAX_HOURS * 3600);
+    const team = u.team_id ? (await pool.sys('SELECT name FROM mgl.team WHERE id = $1', [u.team_id])).rows[0]?.name : null;
+    res.json({ ok: true, me: meJson({ ...u, team, mfa: !!u.mfa_secret }) });
+  }
+  /* second step: the 6-digit code from the authenticator app, or one of the recovery codes */
+  app.post('/api/auth/mfa', async (req, res) => {
+    try {
+      const ip = ipOf(req), th = sha(String(req.body?.ticket || '')), code = String(req.body?.code || '').slice(0, 40);
+      if (!(await hit(pool, 'mfa-ip:' + ip, 30, 900))) return tooMany(res, 'sign-in attempts');
+      const ch = (await pool.sys('UPDATE mgl.mfa_challenge SET attempts = attempts + 1 WHERE token_hash = $1 AND expires_at > now() RETURNING user_id, attempts', [th])).rows[0];
+      const restart = () => res.status(401).json({ error: 'This sign-in has expired — enter your email and password again', restart: true });
+      if (!ch) return restart();
+      if (ch.attempts > 5) { await pool.sys('DELETE FROM mgl.mfa_challenge WHERE token_hash = $1', [th]); return restart(); }
+      const u = (await pool.sys('SELECT * FROM mgl.app_user WHERE id = $1', [ch.user_id])).rows[0];
+      if (!u || !u.active || !u.mfa_secret) { await pool.sys('DELETE FROM mgl.mfa_challenge WHERE token_hash = $1', [th]); return restart(); }
+      const log = (ok, reason) => pool.sys('INSERT INTO mgl.login_log (email, user_id, ok, reason, ip) VALUES ($1,$2,$3,$4,$5)', [u.email, u.id, ok, reason, ip]).catch(() => {});
+      if (u.locked_until && new Date(u.locked_until) > new Date()) { await log(false, 'locked'); return res.status(423).json({ error: 'Account locked after too many wrong codes — try again in 15 minutes or ask Management to unlock it' }); }
+      let ok = false, via = 'code';
+      const st = totpStep(u.mfa_secret, code, u.mfa_last_step);
+      if (st) ok = (await pool.sys('UPDATE mgl.app_user SET mfa_last_step = $2 WHERE id = $1 AND coalesce(mfa_last_step, 0) < $2', [u.id, st])).rowCount > 0;
+      else if (normRc(code).length === 10) { ok = (await pool.sys('UPDATE mgl.app_user SET mfa_recovery = array_remove(mfa_recovery, $2) WHERE id = $1 AND $2 = ANY(mfa_recovery)', [u.id, sha(normRc(code))])).rowCount > 0; via = 'recovery'; }
+      if (!ok) {
+        await pool.sys(`UPDATE mgl.app_user SET failed_logins = failed_logins + 1, locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3) ELSE locked_until END WHERE id = $1`, [u.id, LOCK_AFTER, LOCK_MIN]);
+        await log(false, 'wrong two-step code');
+        return res.status(401).json({ error: 'That code is not correct — enter the current 6-digit code from your authenticator app, or a recovery code' });
+      }
+      await pool.sys('DELETE FROM mgl.mfa_challenge WHERE token_hash = $1', [th]);
+      await log(true, via === 'recovery' ? 'recovery code used' : null);
+      await startSession(req, res, u, ip);
     } catch (e) { console.error(e); res.status(500).json({ error: 'Sign-in failed — please try again' }); }
   });
   app.post('/api/auth/logout', async (req, res) => {
@@ -183,6 +253,7 @@ function setup(app, pool, { mailer, publicDir }) {
       res.json({ ok: true }); } catch (e) { next(e); }
   });
   app.post('/api/auth/password', async (req, res) => {
+    if (!(await hit(pool, 'pw-user:' + req.auth.id, 10, 900))) return tooMany(res, 'password attempts');
     const { current, password } = req.body || {}, bad = pwProblem(password); if (bad) return res.status(400).json({ error: bad });
     const u = (await pool.sys('SELECT pass_hash FROM mgl.app_user WHERE id = $1', [req.auth.id])).rows[0];
     if (!(await checkPw(current, u?.pass_hash))) return res.status(400).json({ error: 'Current password is not correct' });
@@ -190,6 +261,59 @@ function setup(app, pool, { mailer, publicDir }) {
     await pool.sys('UPDATE mgl.app_user SET pass_hash = $2, must_change = false, updated_at = now() WHERE id = $1', [req.auth.id, await hashPw(password)]);
     const tok = cookies(req)[COOKIE]; await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1 AND token_hash <> $2', [req.auth.id, sha(tok || '')]);
     res.json({ ok: true });
+  });
+  const pwUser = id => pool.sys('SELECT pass_hash, mfa_secret, mfa_pending, mfa_last_step FROM mgl.app_user WHERE id = $1', [id]).then(r => r.rows[0]);
+  const auditSys = (action, detail, actor) => pool.sys('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', [action, JSON.stringify(detail), actor]);
+  app.post('/api/auth/mfa/setup', async (req, res, next) => {
+    try {
+      if (!(await hit(pool, 'mfa-setup:' + req.auth.id, 20, 3600))) return tooMany(res, 'set-up attempts');
+      const u = await pwUser(req.auth.id);
+      if (u.mfa_secret) return res.status(409).json({ error: 'Two-step sign-in is already on' });
+      if (!(await checkPw(req.body?.password, u.pass_hash))) return res.status(400).json({ error: 'Password is not correct' });
+      const secret = b32enc(crypto.randomBytes(20));
+      await pool.sys('UPDATE mgl.app_user SET mfa_pending = $2 WHERE id = $1', [req.auth.id, secret]);
+      res.json({ secret, uri: `otpauth://totp/${encodeURIComponent('MGL Operations:' + req.auth.email)}?secret=${secret}&issuer=${encodeURIComponent('MGL Operations')}&algorithm=SHA1&digits=6&period=30` });
+    } catch (e) { next(e); }
+  });
+  app.post('/api/auth/mfa/enable', async (req, res, next) => {
+    try {
+      if (!(await hit(pool, 'mfa-enable:' + req.auth.id, 10, 900))) return tooMany(res, 'attempts');
+      const u = await pwUser(req.auth.id);
+      if (u.mfa_secret) return res.status(409).json({ error: 'Two-step sign-in is already on' });
+      if (!u.mfa_pending) return res.status(400).json({ error: 'Start the set-up again' });
+      const st = totpStep(u.mfa_pending, req.body?.code, 0);
+      if (!st) return res.status(400).json({ error: 'That code is not correct — scan the QR code again and enter the current 6-digit code' });
+      const codes = recoveryCodes();
+      await pool.sys(`UPDATE mgl.app_user SET mfa_secret = mfa_pending, mfa_pending = NULL, mfa_last_step = $2, mfa_recovery = $3, mfa_enabled_at = now(), updated_at = now() WHERE id = $1`, [req.auth.id, st, codes.map(c => sha(normRc(c)))]);
+      await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1 AND token_hash <> $2', [req.auth.id, sha(cookies(req)[COOKIE] || '')]);   // other devices sign in again, with the code
+      await auditSys('MFA_ENABLED', { id: req.auth.id }, req.user);
+      res.json({ ok: true, recovery_codes: codes });
+    } catch (e) { next(e); }
+  });
+  app.post('/api/auth/mfa/disable', async (req, res, next) => {
+    try {
+      if (!(await hit(pool, 'mfa-disable:' + req.auth.id, 10, 900))) return tooMany(res, 'attempts');
+      if (MFA_ROLES.includes(req.auth.role)) return res.status(403).json({ error: 'Two-step sign-in is required for your role and cannot be turned off' });
+      const u = await pwUser(req.auth.id);
+      if (!u.mfa_secret) return res.json({ ok: true });
+      if (!(await checkPw(req.body?.password, u.pass_hash))) return res.status(400).json({ error: 'Password is not correct' });
+      if (!totpStep(u.mfa_secret, req.body?.code, u.mfa_last_step)) return res.status(400).json({ error: 'That code is not correct' });
+      await pool.sys(`UPDATE mgl.app_user SET ${NO_MFA}, updated_at = now() WHERE id = $1`, [req.auth.id]);
+      await auditSys('MFA_DISABLED', { id: req.auth.id }, req.user);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+  app.post('/api/auth/mfa/recovery', async (req, res, next) => {
+    try {
+      if (!(await hit(pool, 'mfa-rc:' + req.auth.id, 10, 3600))) return tooMany(res, 'attempts');
+      const u = await pwUser(req.auth.id);
+      if (!u.mfa_secret) return res.status(400).json({ error: 'Two-step sign-in is not on' });
+      if (!(await checkPw(req.body?.password, u.pass_hash))) return res.status(400).json({ error: 'Password is not correct' });
+      const codes = recoveryCodes();
+      await pool.sys('UPDATE mgl.app_user SET mfa_recovery = $2 WHERE id = $1', [req.auth.id, codes.map(c => sha(normRc(c)))]);
+      await auditSys('MFA_RECOVERY_CODES', { id: req.auth.id }, req.user);
+      res.json({ ok: true, recovery_codes: codes });
+    } catch (e) { next(e); }
   });
   app.post('/api/auth/logout-all', async (req, res) => { await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1', [req.auth.id]); clearCookie(req, res); res.json({ ok: true }); });
 
@@ -249,7 +373,7 @@ function setup(app, pool, { mailer, publicDir }) {
   async function txUser(fn) { const c = await pool.connect(); try { await c.query('BEGIN'); const r = await fn(c); await c.query('COMMIT'); return r; } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); } }
 
   /* ---- admin: users & teams (Management) ---- */
-  const userCols = `u.id, u.email, u.name, u.role, u.title, u.team_id, t.name AS team, u.active, u.must_change, u.last_login, u.failed_logins, (u.locked_until > now()) AS locked, u.created_at`;
+  const userCols = `u.id, u.email, u.name, u.role, u.title, u.team_id, t.name AS team, u.active, u.must_change, u.last_login, u.failed_logins, (u.locked_until > now()) AS locked, (u.mfa_secret IS NOT NULL) AS mfa, u.created_at`;
   app.get('/api/admin/users', async (req, res) => { const r = await pool.sys(`SELECT ${userCols} FROM mgl.app_user u LEFT JOIN mgl.team t ON t.id = u.team_id ORDER BY u.active DESC, t.name NULLS FIRST, u.name`); res.json({ items: r.rows }); });
   const checkUserBody = (b, partial) => {
     if (!partial || b.email != null) { if (!EMAIL_RE.test(String(b.email || '').trim())) return 'Enter a valid email address'; }
@@ -287,8 +411,9 @@ function setup(app, pool, { mailer, publicDir }) {
         [id, String(b.email ?? cur.email).trim().toLowerCase(), String(b.name ?? cur.name).trim(), role, team, b.title === undefined ? cur.title : String(b.title || '').slice(0, 80) || null, active]);
       if (b.reset_password) { temp = tempPassword(); await pool.sys('UPDATE mgl.app_user SET pass_hash = $2, must_change = true, failed_logins = 0, locked_until = NULL WHERE id = $1', [id, await hashPw(temp)]); }
       if (b.unlock) await pool.sys('UPDATE mgl.app_user SET failed_logins = 0, locked_until = NULL WHERE id = $1', [id]);
-      if (!active || b.reset_password || role !== cur.role || team !== cur.team_id) await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1', [id]);   // new rights apply at next sign-in
-      await pool.sys('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', ['USER_UPDATED', JSON.stringify({ id, role, team, active, reset: !!b.reset_password, team_changed: team !== cur.team_id }), req.user]);
+      if (b.reset_mfa) await pool.sys(`UPDATE mgl.app_user SET ${NO_MFA} WHERE id = $1`, [id]);   // lost phone: the user sets it up again at next sign-in
+      if (!active || b.reset_password || b.reset_mfa || role !== cur.role || team !== cur.team_id) await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1', [id]);   // new rights apply at next sign-in
+      await pool.sys('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', ['USER_UPDATED', JSON.stringify({ id, role, team, active, reset: !!b.reset_password, reset_mfa: !!b.reset_mfa, team_changed: team !== cur.team_id }), req.user]);
       res.json({ ok: true, temp_password: temp });
     } catch (e) { if (e.code === '23505') return res.status(409).json({ error: 'A user with this email already exists' }); next(e); }
   });
@@ -354,17 +479,26 @@ function setup(app, pool, { mailer, publicDir }) {
   /* ---- pages: every module needs a signed-in user; the user is handed to the page ---- */
   const PAGES = { '/': 'portal.html', '/portal.html': 'portal.html', '/quotation.html': 'quotation.html', '/booking.html': 'booking.html', '/crm.html': 'crm.html', '/doc-receipt.html': 'doc-receipt.html', '/documentation.html': 'documentation.html', '/invoice.html': 'invoice.html', '/dashboard.html': 'dashboard.html' };
   const cache = {};
-  const page = f => { const p = path.join(publicDir, f), m = fs.statSync(p).mtimeMs; if (!cache[f] || cache[f].m !== m) cache[f] = { m, html: fs.readFileSync(p, 'utf8') }; return cache[f].html; };
+  /* pages are cached split at every real <script> tag, so each response can stamp its own CSP nonce on them */
+  const page = f => { const p = path.join(publicDir, f), m = fs.statSync(p).mtimeMs; if (!cache[f] || cache[f].m !== m) cache[f] = { m, parts: scriptSplit(fs.readFileSync(p, 'utf8')) }; return cache[f].parts; };
+  const sendPage = (res, f, head = '') => {
+    const nonce = res.locals.cspNonce || '', na = nonce ? ` nonce="${nonce}"` : '';
+    let html = page(f).join(na);
+    if (head) html = html.replace(/<head>/i, '<head>' + head.replace(/<script(?=[\s>])/g, '<script' + na));
+    res.set({ 'Cache-Control': 'no-store', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff' }).type('html').send(html);
+  };
   app.get('/index.html', (req, res) => res.redirect(302, '/quotation.html'));
-  app.get('/login.html', async (req, res, next) => { try { const u = await sessionUser(req); if (u && !req.query.reset) return res.redirect(302, '/'); } catch (e) {} next(); });
+  app.get('/login.html', async (req, res, next) => {
+    try { const u = await sessionUser(req); if (u && !req.query.reset) return res.redirect(302, '/'); } catch (e) {}
+    try { sendPage(res, 'login.html'); } catch (e) { next(e); }
+  });
   app.get(Object.keys(PAGES), async (req, res, next) => {
     try {
       const u = await sessionUser(req);
       if (!u) return res.redirect(302, '/login.html' + (req.path === '/' ? '' : '?next=' + encodeURIComponent(req.path)));
-      if (u.must_change && PAGES[req.path] !== 'portal.html') return res.redirect(302, '/portal.html#account');
+      if ((u.must_change || mfaRequired(u)) && PAGES[req.path] !== 'portal.html') return res.redirect(302, '/portal.html#account');
       const me = JSON.stringify(meJson(u)).replace(/</g, '\\u003c');
-      const html = page(PAGES[req.path]).replace(/<head>/i, `<head><script>window.MGL_ME=${me};window.MGL_IDLE=${IDLE_MIN};</script><script src="/mgl-auth.js"></script>`);
-      res.set({ 'Cache-Control': 'no-store', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff' }).type('html').send(html);
+      sendPage(res, PAGES[req.path], `<script>window.MGL_ME=${me};window.MGL_IDLE=${IDLE_MIN};</script><script src="/mgl-auth.js"></script>`);
     } catch (e) { next(e); }
   });
 
@@ -378,11 +512,11 @@ async function ensureAdmin(pool, email, name, password) {
   if (n && !process.argv.includes('--create-admin')) return null;
   const bad = pwProblem(password); if (bad) throw new Error('Admin password: ' + bad);
   await pool.sys(`INSERT INTO mgl.app_user (email, name, role, pass_hash, must_change, created_by) VALUES (lower($1), $2, 'management', $3, false, 'setup')
-    ON CONFLICT ((lower(email))) DO UPDATE SET role = 'management', active = true, pass_hash = EXCLUDED.pass_hash, failed_logins = 0, locked_until = NULL`, [email, name || 'Administrator', await hashPw(password)]);
+    ON CONFLICT ((lower(email))) DO UPDATE SET role = 'management', active = true, pass_hash = EXCLUDED.pass_hash, failed_logins = 0, locked_until = NULL, ${NO_MFA}`, [email, name || 'Administrator', await hashPw(password)]);
   return email;
 }
 async function checkDbRole(pool) {
   const r = await pool.sys("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mgl_rls') AS role, pg_has_role(current_user, 'mgl_rls', 'MEMBER') AS member").catch(() => ({ rows: [{ role: false }] }));
   return !!(r.rows[0].role && r.rows[0].member);
 }
-module.exports = { setup, ensureAdmin, checkDbRole, ALS, hit };
+module.exports = { setup, ensureAdmin, checkDbRole, ALS, hit, totpAt, b32dec };

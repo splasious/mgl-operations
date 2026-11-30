@@ -108,7 +108,7 @@ body.editing .layout{max-width:1640px}
 '''
 
 body = f'''<div class="sticky"><header class="top"><a class="logo" href="#" data-nav="dash" aria-label="Miami Global Lines — Documentation Receipt"><img class="brandlogo" src="data:image/png;base64,{LOGO}" alt="MGL — Miami Global Lines"><span class="modtag">Documentation<br>Receipt</span></a>
-<div class="search"><input id="gsearch" placeholder="Find DR no., booking, VIN, container…" aria-label="Search" onkeydown="if(event.key==='Enter'){{document.querySelector('[data-nav=list]').click();setTimeout(()=>{{const q=document.getElementById('f-q');q.value=this.value;q.dispatchEvent(new Event('input',{{bubbles:true}}))}},50)}}"></div>
+<div class="search"><input id="gsearch" placeholder="Find DR no., booking, VIN, container…" aria-label="Search" data-gnav="list"></div>
 <span class="sp"></span><span class="saved" id="saved"></span><button class="btn" data-act="paste">✦ Paste</button><button class="btn btn-p" data-act="new">＋ New dock receipt</button></header></div>
 <div class="layout"><nav class="nav"><div class="grp">Documentation</div>{nav}<a href="#" data-act="blank">{I["blank"]}Blank templates</a><div class="grp">Admin</div><a href="#" data-nav="settings">{I["settings"]}Settings &amp; API</a></nav>
 <main class="main">{v_dash}{v_list}{v_edit}{v_settings}</main>{aside}</div>

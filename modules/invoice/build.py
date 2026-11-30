@@ -129,7 +129,7 @@ table.ted{min-width:900px}.ted td{padding:4px;vertical-align:top}.ted .tin{min-h
 '''
 
 body = f'''<div class="sticky"><header class="top"><a class="logo" href="#" data-nav="dash" aria-label="Miami Global Lines — Invoicing"><img class="brandlogo" src="data:image/png;base64,{LOGO}" alt="MGL — Miami Global Lines"><span class="modtag">Invoicing<br>&amp; Receivables</span></a>
-<div class="search"><input id="gsearch" placeholder="Find invoice, MGL Ref, booking, container…" aria-label="Search" onkeydown="if(event.key==='Enter'){{document.querySelector('[data-nav=list]').click();setTimeout(()=>{{const q=document.getElementById('f-q');q.value=this.value;q.dispatchEvent(new Event('input',{{bubbles:true}}))}},50)}}"></div>
+<div class="search"><input id="gsearch" placeholder="Find invoice, MGL Ref, booking, container…" aria-label="Search" data-gnav="list"></div>
 <span class="sp"></span><span class="saved" id="saved"></span><button class="btn btn-p" data-act="new">＋ New invoice</button></header></div>
 <div class="layout"><nav class="nav"><div class="grp">Invoicing</div>{nav}<div class="grp">Admin</div><a href="#" data-nav="settings">{I["settings"]}Settings &amp; API</a></nav>
 <main class="main">{v_dash}{v_list}{v_ready}{v_ar}{v_cust}{v_edit}{v_settings}</main>{aside}</div>
