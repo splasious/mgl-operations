@@ -15,9 +15,12 @@
       var o = {}; try { o = JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) {}
       o.storage = Object.assign({}, o.storage || {}, { mode: 'api', url: location.origin, key: '', user: me.email });
       o.me = me.name; if (k === 'mgl_mis_settings') o.source = 'api';
-      if (o.ai && /\/api\/ai$/.test(o.ai.endpoint || '')) o.ai.endpoint = '';
-      if (o.ai && o.ai.key) o.ai.key = '';   // keys stay on the server — never keep one in browser storage
-      if (o.qb && o.qb.key) o.qb.key = '';
+      // connections are set up once, in API & Integrations: the modules always use this server for AI and QuickBooks
+      if (o.ai) { o.ai.endpoint = ''; o.ai.key = ''; }   // keys stay on the server — never keep one in browser storage
+      if (o.qb) { o.qb.endpoint = ''; o.qb.key = ''; }
+      var q = window.MGL_CFG && window.MGL_CFG.qbo;   // the one QuickBooks item mapping, sent with the page
+      if (q && k === 'mgl_settings') o.qb = Object.assign({}, o.qb || {}, { map: q.item_map || {}, defItem: q.default_item || 'Freight Services' });
+      if (q && k === 'mgl_inv_settings') o.qb = Object.assign({}, o.qb || {}, { items: q.item_map || {}, defaultItem: q.default_item || 'Services', postAs: q.post_as || 'breakup' });
       localStorage.setItem(k, JSON.stringify(o));
     });
   } catch (e) {}

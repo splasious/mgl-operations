@@ -12,6 +12,7 @@ One web application with one login for every module:
 | Documentation — Master B/L SI + MGL House B/L | `/documentation.html` | `modules/documentation` |
 | Invoicing + QuickBooks Online | `/invoice.html` | `modules/invoice` |
 | Dashboard & Management Reports | `/dashboard.html` | `modules/dashboard` |
+| API & Integrations — email, QuickBooks, AI, INTTRA, carrier APIs (API administrators only) | `/integrations.html` | `modules/integrations`, `server/integrations` |
 
 Access follows the company hierarchy: **Employee** → own jobs · **Team Director** → whole team · **Management (New Jersey)** → everything. It is enforced inside PostgreSQL with row-level security (`server/sql/008_mgl_auth_schema.sql`).
 

@@ -1,0 +1,162 @@
+/* =====================================================================
+ * API & Integrations — one place for every outside connection
+ * ---------------------------------------------------------------------
+ * Email (SMTP), QuickBooks Online, AI assistant, INTTRA and carrier booking APIs.
+ * - A value saved in the API & Integrations module is stored in mgl.integration_config.
+ *   Keys / passwords / tokens are encrypted there with AES-256-GCM under MGL_SECRET_KEY,
+ *   which lives only in the server's .env — never in the database, never in a browser.
+ * - Anything not saved in the module falls back to the server's .env (SMTP_HOST, QBO_CLIENT_ID …),
+ *   so the developer can keep working with the .env file only.
+ * - Secrets are write-only: the module shows "set · ends …4f2a", never the value.
+ * ===================================================================== */
+'use strict';
+const crypto = require('crypto');
+
+const opt = (v, l) => [v, l];
+/* every field the module edits; env = the .env name used when nothing is saved in the module */
+const SECTIONS = {
+  email: { title: 'Email (SMTP)', fields: [
+    { k: 'smtp.host', env: 'SMTP_HOST', label: 'SMTP server', ph: 'smtp.office365.com', host: true },
+    { k: 'smtp.port', env: 'SMTP_PORT', label: 'Port', ph: '587', type: 'number', def: '587' },
+    { k: 'smtp.secure', env: 'SMTP_SECURE', label: 'Encryption', def: 'false', options: [opt('false', 'STARTTLS — port 587 (Microsoft 365, Google)'), opt('true', 'SSL/TLS — port 465')] },
+    { k: 'smtp.user', env: 'SMTP_USER', label: 'Mailbox (sign-in user)', ph: 'quotes@miamigloballines.com' },
+    { k: 'smtp.pass', env: 'SMTP_PASS', label: 'Mailbox password / app password', secret: true },
+    { k: 'smtp.from', env: 'SMTP_FROM', label: 'Send as', ph: 'Miami Global Lines <quotes@miamigloballines.com>' },
+    { k: 'smtp.bcc', env: 'SMTP_BCC', label: 'Archive copy of every quotation / booking (BCC)', ph: 'archive@miamigloballines.com', email: true }] },
+  quickbooks: { title: 'QuickBooks Online', fields: [
+    { k: 'qbo.env', env: 'QBO_ENV', label: 'QuickBooks company', def: 'sandbox', options: [opt('sandbox', 'Sandbox (test company)'), opt('production', 'Production (live books)')] },
+    { k: 'qbo.client_id', env: 'QBO_CLIENT_ID', label: 'Client ID', ph: 'From developer.intuit.com → your app → Keys' },
+    { k: 'qbo.client_secret', env: 'QBO_CLIENT_SECRET', label: 'Client secret', secret: true },
+    { k: 'qbo.redirect_uri', env: 'QBO_REDIRECT_URI', label: 'Redirect URI (also enter it in the Intuit app)', url: true, localOk: true, ph: 'https://<this server>/api/qbo/callback' },
+    { k: 'qbo.home_currency', env: 'QBO_HOME_CURRENCY', label: 'Home currency', ph: 'USD', def: 'USD' },
+    { k: 'qbo.default_item', env: 'QBO_DEFAULT_ITEM', label: 'Default QuickBooks item (charges without a mapping)', ph: 'Freight Services' },
+    { k: 'qbo.post_as', label: 'Invoice lines posted to QuickBooks', def: 'breakup', options: [opt('breakup', 'Full breakup (recommended)'), opt('customer', 'Same as the customer sees it')] },
+    { k: 'qbo.item_map', label: 'Charge code → QuickBooks item', json: true }] },
+  ai: { title: 'AI assistant', fields: [
+    { k: 'ai.key', env: 'ANTHROPIC_API_KEY', label: 'Anthropic API key', secret: true },
+    { k: 'ai.model', env: 'AI_MODEL', label: 'Model', ph: 'claude-sonnet-5-5', def: 'claude-sonnet-5-5' }] },
+  inttra: { title: 'INTTRA (e2open)', fields: [
+    { k: 'inttra.url', env: 'INTTRA_API_URL', label: 'Shipping-instruction API address', url: true, ph: 'https://…' },
+    { k: 'inttra.token', env: 'INTTRA_API_TOKEN', label: 'API token', secret: true },
+    { k: 'inttra.company_id', env: 'INTTRA_COMPANY_ID', label: 'INTTRA company ID' }] }
+};
+/* carrier booking APIs (DCSA Booking 2.0): one address + token per carrier id, e.g. carrier.maersk.url */
+const carrierKey = id => String(id || '').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 40);
+const carrierFields = id => { const c = carrierKey(id), E = c.toUpperCase(); return [
+  { k: `carrier.${c}.url`, env: `CARRIER_API_${E}_URL`, label: 'Booking API address (DCSA Booking 2.0)', url: true, ph: 'https://…/v2/bookings' },
+  { k: `carrier.${c}.token`, env: `CARRIER_API_${E}_TOKEN`, label: 'API token', secret: true }]; };
+/* stored by the server itself (not typed in the module) */
+const INTERNAL = { 'qbo.refresh_token': { secret: true } };
+
+function fieldDef(key) {
+  for (const s of Object.values(SECTIONS)) { const f = s.fields.find(x => x.k === key); if (f) return f; }
+  const m = /^carrier\.([a-z0-9_]{1,40})\.(url|token)$/.exec(key); if (m) return carrierFields(m[1]).find(f => f.k === key);
+  return INTERNAL[key] ? { k: key, ...INTERNAL[key] } : null;
+}
+
+/* ---------- encryption: AES-256-GCM, key derived from MGL_SECRET_KEY, the field name bound as AAD ---------- */
+function masterKey() {
+  const m = process.env.MGL_SECRET_KEY || ''; if (m.length < 32) return null;
+  return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(m), Buffer.from('mgl-operations'), Buffer.from('integration-config v1'), 32));
+}
+function encrypt(name, plain) {
+  const key = masterKey(); if (!key) { const e = new Error('Set MGL_SECRET_KEY (32+ random characters) in the server .env before saving keys here — e.g. run: openssl rand -hex 32'); e.status = 400; throw e; }
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv); c.setAAD(Buffer.from(name));
+  const ct = Buffer.concat([c.update(String(plain), 'utf8'), c.final()]);
+  return ['v1', iv.toString('base64url'), c.getAuthTag().toString('base64url'), ct.toString('base64url')].join('.');
+}
+function decrypt(name, stored) {
+  const key = masterKey(), [v, iv, tag, ct] = String(stored || '').split('.');
+  if (!key || v !== 'v1' || !ct) return null;
+  try { const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url')); d.setAAD(Buffer.from(name)); d.setAuthTag(Buffer.from(tag, 'base64url'));
+    return Buffer.concat([d.update(Buffer.from(ct, 'base64url')), d.final()]).toString('utf8'); } catch (e) { return null; }
+}
+const hintOf = v => { v = String(v || ''); return v.length >= 12 ? '…' + v.slice(-4) : ''; };
+
+/* ---------- validation of what the module saves ---------- */
+const EMAIL_RE = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]{2,}$/;
+function clean(f, raw) {
+  if (raw == null || raw === '') return '';
+  if (f.json) {
+    const o = typeof raw === 'string' ? JSON.parse(raw) : raw; if (!o || typeof o !== 'object' || Array.isArray(o)) throw bad('Mapping must be a list of charge code → item');
+    const out = {}; for (const [k, v] of Object.entries(o).slice(0, 300)) { const kk = String(k).trim().toUpperCase().slice(0, 20), vv = String(v ?? '').trim().slice(0, 100); if (!/^[A-Z0-9_-]{1,20}$/.test(kk)) throw bad(`Charge code "${kk}" — letters, digits, - and _ only`); if (vv) { if (/[<>"`]/.test(vv)) throw bad(`QuickBooks item for ${kk} may not contain < > " \``); out[kk] = vv; } }
+    return JSON.stringify(out);
+  }
+  const v = String(raw).trim();
+  if (v.length > (f.secret ? 4000 : 500)) throw bad(`${f.label} is too long`);
+  if (!f.secret && /[\r\n<>"`]/.test(v) && !f.k.endsWith('.from')) throw bad(`${f.label} may not contain line breaks or < > " \``);
+  if (f.k.endsWith('.from') && /[\r\n]/.test(v)) throw bad(`${f.label} may not contain line breaks`);
+  if (f.url && !/^https:\/\/[^\s<>"'`]+$/i.test(v) && !(f.localOk && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/[^\s<>"'`]*$/i.test(v))) throw bad(`${f.label} must start with https://`);
+  if (f.email && !EMAIL_RE.test(v)) throw bad(`${f.label} must be one email address`);
+  if (f.type === 'number' && !/^\d{1,5}$/.test(v)) throw bad(`${f.label} must be a number`);
+  if (f.host && !/^[A-Za-z0-9.-]{1,253}$/.test(v)) throw bad(`${f.label} must be a host name, e.g. smtp.office365.com`);
+  if (f.options && !f.options.some(o => o[0] === v)) throw bad(`Choose a value for ${f.label}`);
+  return v;
+}
+const bad = m => { const e = new Error(m); e.status = 400; return e; };
+
+/* ---------- store with a short cache (several server instances: changes reach the others within 30 s) ---------- */
+module.exports = function config(pool) {
+  let rows = null, at = 0;
+  const lastStatus = {};
+  async function load() {
+    if (rows && Date.now() - at < 30000) return rows;
+    const r = await pool.sys('SELECT key, value, secret, hint, updated_by, updated_at FROM mgl.integration_config').catch(() => ({ rows: [] }));
+    rows = Object.fromEntries(r.rows.map(x => [x.key, x])); at = Date.now(); return rows;
+  }
+  const invalidate = () => { rows = null; };
+  /* the value in use: saved in the module first, else the server .env */
+  async function get(key) {
+    const f = fieldDef(key), row = (await load())[key];
+    if (row && row.value != null) return row.secret ? decrypt(key, row.value) : row.value;
+    return f && f.env ? (process.env[f.env] ?? null) : null;
+  }
+  async function getJson(key) { try { return JSON.parse((await get(key)) || '{}') || {}; } catch (e) { return {}; } }
+  /* what the module shows for one field — never a secret's value */
+  async function describe(f) {
+    const row = (await load())[f.k], envVal = f.env ? process.env[f.env] : undefined;
+    const here = !!(row && row.value != null), unreadable = here && row.secret && decrypt(f.k, row.value) == null;
+    const out = { k: f.k, label: f.label, ph: f.ph || '', secret: !!f.secret, url: !!f.url, type: f.type || (f.json ? 'map' : f.options ? 'select' : 'text'), options: f.options || null,
+      source: here ? 'module' : (envVal != null && envVal !== '') ? 'env' : 'none', env: f.env || null, def: f.def || null, updated_by: here ? row.updated_by : null, updated_at: here ? row.updated_at : null, unreadable };
+    if (f.secret) out.hint = here ? (row.hint || '') : hintOf(envVal);
+    else out.value = here ? row.value : (envVal ?? '');
+    if (f.json) { try { out.value = JSON.parse(out.value || '{}'); } catch (e) { out.value = {}; } }
+    return out;
+  }
+  /* save one field; '' removes it from the module (the .env value, if any, applies again) */
+  async function set(key, raw, user) {
+    const f = fieldDef(key); if (!f || INTERNAL[key]) throw bad('Unknown setting ' + key);
+    const v = clean(f, raw);
+    if (v === '') await pool.sys('DELETE FROM mgl.integration_config WHERE key = $1', [key]);
+    else await pool.sys(`INSERT INTO mgl.integration_config (key, value, secret, hint, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5, now())
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, secret = EXCLUDED.secret, hint = EXCLUDED.hint, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+      [key, f.secret ? encrypt(key, v) : v, !!f.secret, f.secret ? hintOf(v) : null, user]);
+    invalidate();
+  }
+  /* values the server stores itself (QuickBooks refresh token) */
+  async function setInternal(key, v) {
+    await pool.sys(`INSERT INTO mgl.integration_config (key, value, secret, hint, updated_by, updated_at) VALUES ($1,$2,true,NULL,'server', now())
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, encrypt(key, v)]); invalidate();
+  }
+  async function remove(key) { await pool.sys('DELETE FROM mgl.integration_config WHERE key = $1', [key]); invalidate(); }
+  /* last result of a test or a real call, shown on the module's overview */
+  async function status(section, ok, message) {
+    const k = section + ':' + ok + ':' + message, prev = lastStatus[section];
+    if (prev && prev.k === k && Date.now() - prev.at < 300000) return;   // same result within 5 min: no extra write
+    lastStatus[section] = { k, at: Date.now() };
+    await pool.sys(`INSERT INTO mgl.integration_status (section, ok, message, at) VALUES ($1,$2,$3, now()) ON CONFLICT (section) DO UPDATE SET ok = EXCLUDED.ok, message = EXCLUDED.message, at = now()`,
+      [section, !!ok, String(message || '').slice(0, 300)]).catch(e => console.error('integration status:', e.message));
+  }
+  async function statuses() { return Object.fromEntries((await pool.sys('SELECT section, ok, message, at FROM mgl.integration_status')).rows.map(r => [r.section, r])); }
+  /* carriers that have an API set up (in the module or the .env) */
+  async function carrierIds() {
+    const ids = new Set(Object.keys(await load()).map(k => /^carrier\.([a-z0-9_]+)\.(url|token)$/.exec(k)?.[1]).filter(Boolean));
+    for (const e of Object.keys(process.env)) { const m = /^CARRIER_API_([A-Z0-9_]+)_(URL|TOKEN)$/.exec(e); if (m) ids.add(m[1].toLowerCase()); }
+    return [...ids].sort();
+  }
+  /* validate without saving (so a form is saved completely or not at all) */
+  const check = (key, raw) => { const f = fieldDef(key); if (!f || INTERNAL[key]) throw bad('Unknown setting ' + key); const v = clean(f, raw); if (f.secret && v !== '' && !masterKey()) encrypt(key, v); return v; };
+  return { SECTIONS, carrierKey, carrierFields, fieldDef, get, getJson, describe, check, set, setInternal, remove, status, statuses, carrierIds, invalidate, canEncrypt: () => !!masterKey() };
+};
+module.exports.SECTIONS = SECTIONS;
+module.exports.carrierKey = carrierKey;

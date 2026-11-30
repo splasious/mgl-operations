@@ -141,36 +141,60 @@ All routes need a signed-in session (cookie from `/api/auth/login`). The signed-
 | POST | `/api/qbo` | QuickBooks: `{action:'ping'}` or `{action:'createEstimate', mglRef, payload}` |
 | POST | `/api/ai` | AI assistant tasks: `extract_inquiry`, `draft_quote_email`, `ask`, `ping` |
 
+## 4a. API & Integrations — one place for every outside connection
+
+Email (SMTP), QuickBooks Online, the AI assistant, INTTRA and carrier booking APIs are set up once, in the **API & Integrations** module (`/integrations.html`, a tile on the Portal). No module has its own key fields any more.
+
+- **Who:** Management users with the **API administrator** tick (Portal → Users & teams → Edit). Only an API administrator can give or remove the tick; the very first one can be given by any Management user. `node server.js --create-admin …` also makes that account an API administrator. Two-step sign-in is required to open the module.
+- **Protection of those accounts:** only another API administrator can change an API administrator's email, role, status, password or two-step sign-in. At least one active API administrator must remain.
+- **Keys are encrypted** in `mgl.integration_config` with AES-256-GCM. The key comes from `MGL_SECRET_KEY` in the server `.env` (32+ random characters, e.g. `openssl rand -hex 32`). Without it, keys cannot be saved in the module, and the `.env` values are used.
+  **Back up `MGL_SECRET_KEY` separately from the database.** If it is lost or changed, keys saved in the module can no longer be read and must be entered again (the module marks them "Cannot be read").
+- **Write-only:** the module never shows a saved key again, only its last 4 characters.
+- **Saving** needs the person's password. Every change is written to `mgl.audit_log` (field names only, never values) and emailed to all API administrators.
+- **Module first, `.env` second:** a value saved in the module wins. A value not saved there comes from the `.env` (`SMTP_*`, `QBO_*`, `ANTHROPIC_API_KEY`, `AI_MODEL`, `INTTRA_*`, `CARRIER_API_<ID>_URL / _TOKEN`), so the developer can keep managing a value in the server file. Each field shows which one is in use. Changes in the module apply within 30 seconds on every server instance, without a restart.
+- **Test buttons** send a test email to yourself, check the QuickBooks company, make a tiny AI call, or check that a carrier / INTTRA address answers. The last result of each test and of real use is shown on the overview.
+- **QuickBooks item mapping** (charge code → QuickBooks item), the default item and how invoice lines are posted are kept here once. Quotation (estimates) and Invoice both use it. The mapping saved earlier in Quotation's company settings was carried over (sql/014).
+- **Addresses** for carrier APIs and INTTRA must start with `https://`.
+- Code: `server/integrations/` — `config.js` (store + encryption), `email.js`, `quickbooks.js`, `ai.js`, `carriers.js` (carrier APIs + INTTRA), `admin.js` (the module's routes).
+
+| Route | Purpose |
+|---|---|
+| `GET /api/integrations` | Everything the module shows (keys only as "set · ends …") |
+| `PUT /api/integrations/:section` | Save one section: `email`, `quickbooks`, `ai`, `inttra`, or `carrier` with `carrier_id` (password required) |
+| `POST /api/integrations/:section/test` | Test buttons |
+| `POST /api/integrations/quickbooks/disconnect` | Disconnect QuickBooks (password required) |
+| `GET /api/qbo/connect` | Connect QuickBooks (opens Intuit sign-in; API administrators only) |
+
 ## 5. Email quotations with the PDF attached (optional)
 
 The page always creates the PDF itself. The **Email quotation (PDF)** window offers these ways to send it:
 
 | Option | Needs |
 |---|---|
-| **Send now from MGL server.** Sends immediately and logs `EMAIL_SENT` in `mgl.audit_log` | `SMTP_*` set in `.env` (Office 365: `smtp.office365.com:587`; Google Workspace: `smtp.gmail.com:587` with an app password) |
+| **Send now from MGL server.** Sends immediately and logs `EMAIL_SENT` in `mgl.audit_log` | Email set up in **API & Integrations → Email** (or `SMTP_*` in `.env`). Office 365: `smtp.office365.com:587`; Google Workspace: `smtp.gmail.com:587` with an app password |
 | **Open in Outlook with PDF attached.** Downloads an `.eml` draft | Outlook desktop or Apple Mail |
 | **Share…** Uses the phone / Windows share sheet | A supported browser (option only appears where available) |
 | **Gmail / web mail.** Downloads the PDF and opens a pre-filled email | Nothing; the user drags the PDF in |
 
-`SMTP_BCC` keeps an archive copy of every quotation sent. `SMTP_HOST=json` is a test mode that "sends" without delivering anything.
+The archive copy (BCC) keeps a copy of every quotation sent. SMTP server `json` is a test mode that "sends" without delivering anything and logs the recipient and subject instead.
 
 ## 6. QuickBooks Online (optional)
 
 1. Create an app at developer.intuit.com with the Accounting scope, and get its Client ID and Secret.
 2. In the Intuit app, add the redirect URI `https://<your server>/api/qbo/callback`.
-3. Set `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`, `QBO_REDIRECT_URI` and `QBO_ENV` in `.env`, then restart.
-4. In the Invoice module, open **Settings → QuickBooks → Connect to QuickBooks** and sign in to the MGL company once. The server stores the realm (company ID) and refresh token in `mgl.app_setting`. The older `QBO_REALM_ID` / `QBO_REFRESH_TOKEN` env values still work as a fallback.
+3. Enter the Client ID, Client secret and Redirect URI in **API & Integrations → QuickBooks** (or set `QBO_*` in `.env`).
+4. Press **Connect to QuickBooks** there and sign in to the MGL company once. The server stores the company ID, and the refresh token (encrypted when `MGL_SECRET_KEY` is set). The older `QBO_REALM_ID` / `QBO_REFRESH_TOKEN` env values still work as a fallback.
 5. Customers and items are matched by name:
    - Customer DisplayName = the bill-to company. New customers are created automatically when an invoice is posted.
-   - Item Name = your charge-code mapping in Settings. Unmapped charges use the default item.
+   - Item Name = the charge-code mapping in API & Integrations → QuickBooks. Unmapped charges use the default item.
 
-Intuit rotates refresh tokens. The server saves the newest one in `mgl.app_setting` automatically.
+Intuit rotates refresh tokens. The server saves the newest one automatically.
 
 > The QuickBooks and AI routes are written against Intuit's and Anthropic's published APIs but have **not been run against live accounts**. Test them in the QuickBooks **sandbox** first.
 
 ## 7. AI assistant (optional)
 
-Set `ANTHROPIC_API_KEY` (and optionally `AI_MODEL`) in `.env`. The key stays on the server. The page's built-in assistant works without it; the key adds free-form questions, AI-written cover emails and better inquiry reading.
+Enter the Anthropic API key in **API & Integrations → AI assistant** (or set `ANTHROPIC_API_KEY` / `AI_MODEL` in `.env`). The key stays on the server. The page's built-in assistant works without it; the key adds free-form questions, AI-written cover emails and better inquiry reading.
 
 ## 8. Booking module
 

@@ -101,7 +101,8 @@ const NO_MFA = 'mfa_secret = NULL, mfa_pending = NULL, mfa_recovery = NULL, mfa_
 const tooMany = (res, what) => res.status(429).json({ error: `Too many ${what} — please wait a few minutes and try again` });
 
 /* ---------- main setup ---------- */
-function setup(app, pool, { mailer, publicDir }) {
+function setup(app, pool, { email, cfg, publicDir }) {
+  const mailOn = async () => !!(email && await email.configured());
   patchPool(pool);
   const secure = req => req.secure || process.env.COOKIE_SECURE === '1';
   const setCookie = (req, res, token, maxAgeSec) => res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure(req) ? '; Secure' : ''}`);
@@ -109,14 +110,14 @@ function setup(app, pool, { mailer, publicDir }) {
 
   async function sessionUser(req) {
     const tok = cookies(req)[COOKIE]; if (!tok || tok.length > 100) return null;
-    const r = await pool.sys(`SELECT s.token_hash, s.last_seen, u.id, u.email, u.name, u.role, u.team_id, u.title, u.must_change, (u.mfa_secret IS NOT NULL) AS mfa, t.name AS team
+    const r = await pool.sys(`SELECT s.token_hash, s.last_seen, u.id, u.email, u.name, u.role, u.team_id, u.title, u.must_change, (u.mfa_secret IS NOT NULL) AS mfa, u.api_admin, t.name AS team
       FROM mgl.app_session s JOIN mgl.app_user u ON u.id = s.user_id LEFT JOIN mgl.team t ON t.id = u.team_id
       WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen > now() - make_interval(mins => $2) AND u.active`, [sha(tok), IDLE_MIN]);
     const u = r.rows[0]; if (!u) return null;
     if (Date.now() - new Date(u.last_seen) > 60000) pool.sys('UPDATE mgl.app_session SET last_seen = now() WHERE token_hash = $1', [u.token_hash]).catch(() => {});
     delete u.token_hash; delete u.last_seen; return u;
   }
-  const meJson = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_label: ROLE_LABEL[u.role], team_id: u.team_id, team: u.team || null, title: u.title || '', must_change: !!u.must_change, mfa: !!u.mfa, mfa_required: mfaRequired(u) });
+  const meJson = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_label: ROLE_LABEL[u.role], team_id: u.team_id, team: u.team || null, title: u.title || '', must_change: !!u.must_change, mfa: !!u.mfa, mfa_required: mfaRequired(u), api_admin: u.role === 'management' && !!u.api_admin });
 
   /* ---- guard for everything else under /api ---- */
   const OPEN = new Set(['/auth/login', '/auth/mfa', '/auth/logout', '/auth/forgot', '/auth/reset', '/qbo/callback']);
@@ -126,6 +127,7 @@ function setup(app, pool, { mailer, publicDir }) {
     ['PUT', /^\/carriers$/, ['director', 'management'], 'Only Team Directors and Management can edit the carrier list'],
     ['DELETE', /^\/crm\/orgs\//, ['director', 'management'], 'Only Team Directors and Management can delete CRM companies'],
     ['GET', /^\/qbo\/connect$/, ['management'], 'Only Management can connect QuickBooks'],
+    ['ALL', /^\/integrations(\/|$)/, ['management'], 'API & Integrations is for Management'],
     ['ALL', /^\/admin\//, ['management'], 'Management only']
   ];
   app.use('/api', async (req, res, next) => {
@@ -213,19 +215,19 @@ function setup(app, pool, { mailer, publicDir }) {
     clearCookie(req, res); res.json({ ok: true });
   });
   app.post('/api/auth/forgot', async (req, res) => {
-    const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 200);
-    if (!(await hit(pool, 'forgot-ip:' + ipOf(req), 5, 3600)) || !(await hit(pool, 'forgot-email:' + email, 3, 3600))) return tooMany(res, 'reset requests');
+    const addr = String(req.body?.email || '').trim().toLowerCase().slice(0, 200), on = await mailOn();
+    if (!(await hit(pool, 'forgot-ip:' + ipOf(req), 5, 3600)) || !(await hit(pool, 'forgot-email:' + addr, 3, 3600))) return tooMany(res, 'reset requests');
     try {
-      const u = (await pool.sys('SELECT id, name, email FROM mgl.app_user WHERE lower(email) = $1 AND active', [email])).rows[0];
-      if (u && mailer) {
+      const u = (await pool.sys('SELECT id, name, email FROM mgl.app_user WHERE lower(email) = $1 AND active', [addr])).rows[0];
+      if (u && on) {
         const tok = crypto.randomBytes(32).toString('base64url');
         await pool.sys(`INSERT INTO mgl.password_reset (token_hash, user_id, expires_at) VALUES ($1,$2, now() + interval '1 hour')`, [sha(tok), u.id]);
         const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-        await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to: u.email, subject: 'MGL Operations — reset your password',
+        await email.send({ to: u.email, subject: 'MGL Operations — reset your password',
           text: `Hello ${u.name},\n\nUse this link within 1 hour to set a new password:\n${base}/login.html?reset=${tok}\n\nIf you did not ask for this, ignore this email — your password stays the same.\n\nMiami Global Lines` });
       }
     } catch (e) { console.error(e); }
-    res.json({ ok: true, message: mailer ? 'If that email is registered, a reset link has been sent.' : 'Email is not set up on the server — ask Management to reset your password.' });
+    res.json({ ok: true, message: on ? 'If that email is registered, a reset link has been sent.' : 'Email is not set up on the server — ask Management to reset your password.' });
   });
   app.post('/api/auth/reset', async (req, res) => {
     if (!(await hit(pool, 'reset-ip:' + ipOf(req), 10, 3600))) return tooMany(res, 'reset attempts');
@@ -373,7 +375,7 @@ function setup(app, pool, { mailer, publicDir }) {
   async function txUser(fn) { const c = await pool.connect(); try { await c.query('BEGIN'); const r = await fn(c); await c.query('COMMIT'); return r; } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); } }
 
   /* ---- admin: users & teams (Management) ---- */
-  const userCols = `u.id, u.email, u.name, u.role, u.title, u.team_id, t.name AS team, u.active, u.must_change, u.last_login, u.failed_logins, (u.locked_until > now()) AS locked, (u.mfa_secret IS NOT NULL) AS mfa, u.created_at`;
+  const userCols = `u.id, u.email, u.name, u.role, u.title, u.team_id, t.name AS team, u.active, u.must_change, u.last_login, u.failed_logins, (u.locked_until > now()) AS locked, (u.mfa_secret IS NOT NULL) AS mfa, u.api_admin, u.created_at`;
   app.get('/api/admin/users', async (req, res) => { const r = await pool.sys(`SELECT ${userCols} FROM mgl.app_user u LEFT JOIN mgl.team t ON t.id = u.team_id ORDER BY u.active DESC, t.name NULLS FIRST, u.name`); res.json({ items: r.rows }); });
   const checkUserBody = (b, partial) => {
     if (!partial || b.email != null) { if (!EMAIL_RE.test(String(b.email || '').trim())) return 'Enter a valid email address'; }
@@ -391,7 +393,7 @@ function setup(app, pool, { mailer, publicDir }) {
         [String(b.email).trim().toLowerCase(), String(b.name).trim().slice(0, 120), role, team, String(b.title || '').slice(0, 80) || null, await hashPw(pw), req.user]).catch(e => { if (e.code === '23505') { const x = new Error('A user with this email already exists'); x.status = 409; throw x; } throw e; });
       if (role === 'director' && team && b.make_director !== false) await pool.sys('UPDATE mgl.team SET director_id = $2 WHERE id = $1 AND director_id IS NULL', [team, r.rows[0].id]);
       let emailed = false;
-      if (b.send_email && mailer) { try { const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, ''); await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to: b.email, subject: 'Your MGL Operations login', text: `Hello ${b.name},\n\nAn MGL Operations account has been created for you.\n\nSign in: ${base}/login.html\nEmail: ${b.email}\nTemporary password: ${pw}\n\nYou will be asked to choose your own password at first sign-in.\n\nMiami Global Lines` }); emailed = true; } catch (e) { console.error(e.message); } }
+      if (b.send_email && await mailOn()) { try { const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, ''); await email.send({ to: b.email, subject: 'Your MGL Operations login', text: `Hello ${b.name},\n\nAn MGL Operations account has been created for you.\n\nSign in: ${base}/login.html\nEmail: ${b.email}\nTemporary password: ${pw}\n\nYou will be asked to choose your own password at first sign-in.\n\nMiami Global Lines` }); emailed = true; } catch (e) { console.error(e.message); } }
       await pool.sys('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', ['USER_CREATED', JSON.stringify({ id: r.rows[0].id, email: b.email, role, team }), req.user]);
       res.json({ ok: true, id: r.rows[0].id, temp_password: b.password ? undefined : pw, emailed });
     } catch (e) { next(e); }
@@ -402,6 +404,18 @@ function setup(app, pool, { mailer, publicDir }) {
       const cur = (await pool.sys('SELECT * FROM mgl.app_user WHERE id = $1', [id])).rows[0]; if (!cur) return res.status(404).json({ error: 'User not found' });
       const role = b.role || cur.role, active = b.active == null ? cur.active : !!b.active, team = b.team_id === undefined ? cur.team_id : (b.team_id ? +b.team_id : null);
       if (role !== 'management' && !team) return res.status(400).json({ error: 'Employees and Team Directors must belong to a team' });
+      /* API administrator accounts: their sign-in can only be changed by another API administrator */
+      const emailChange = b.email != null && String(b.email).trim().toLowerCase() !== cur.email;
+      if (cur.api_admin && !req.auth.api_admin && (b.reset_password || b.reset_mfa || emailChange || role !== cur.role || !active || b.api_admin === false))
+        return res.status(403).json({ error: 'This is an API administrator account — only an API administrator can change its email, role, status, password or two-step sign-in' });
+      const admins = (await pool.sys("SELECT id FROM mgl.app_user WHERE api_admin AND active AND role = 'management'")).rows.map(r => r.id);
+      let apiAdmin = cur.api_admin && role === 'management';
+      if (b.api_admin != null) {
+        if (admins.length && !req.auth.api_admin) return res.status(403).json({ error: 'Only an API administrator can give or remove API administrator access' });
+        if (b.api_admin && role !== 'management') return res.status(400).json({ error: 'API administrator access is for Management users only' });
+        apiAdmin = !!b.api_admin && role === 'management';
+      }
+      if (cur.api_admin && (!apiAdmin || !active) && admins.length === 1 && admins[0] === id) return res.status(400).json({ error: 'At least one active API administrator must remain — give the access to someone else first' });
       if (cur.role === 'management' && (role !== 'management' || !active)) {
         const others = (await pool.sys("SELECT count(*)::int AS n FROM mgl.app_user WHERE role = 'management' AND active AND id <> $1", [id])).rows[0].n;
         if (!others) return res.status(400).json({ error: 'At least one active Management user must remain' });
@@ -411,6 +425,11 @@ function setup(app, pool, { mailer, publicDir }) {
         [id, String(b.email ?? cur.email).trim().toLowerCase(), String(b.name ?? cur.name).trim(), role, team, b.title === undefined ? cur.title : String(b.title || '').slice(0, 80) || null, active]);
       if (b.reset_password) { temp = tempPassword(); await pool.sys('UPDATE mgl.app_user SET pass_hash = $2, must_change = true, failed_logins = 0, locked_until = NULL WHERE id = $1', [id, await hashPw(temp)]); }
       if (b.unlock) await pool.sys('UPDATE mgl.app_user SET failed_logins = 0, locked_until = NULL WHERE id = $1', [id]);
+      if (apiAdmin !== !!cur.api_admin) {
+        await pool.sys('UPDATE mgl.app_user SET api_admin = $2 WHERE id = $1', [id, apiAdmin]);
+        await pool.sys('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', [apiAdmin ? 'API_ADMIN_GRANTED' : 'API_ADMIN_REMOVED', JSON.stringify({ id, email: cur.email }), req.user]);
+        alertApiAdmins(req, `API administrator access ${apiAdmin ? 'given to' : 'removed from'} ${cur.name} <${cur.email}>.`);
+      }
       if (b.reset_mfa) await pool.sys(`UPDATE mgl.app_user SET ${NO_MFA} WHERE id = $1`, [id]);   // lost phone: the user sets it up again at next sign-in
       if (!active || b.reset_password || b.reset_mfa || role !== cur.role || team !== cur.team_id) await pool.sys('DELETE FROM mgl.app_session WHERE user_id = $1', [id]);   // new rights apply at next sign-in
       await pool.sys('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', ['USER_UPDATED', JSON.stringify({ id, role, team, active, reset: !!b.reset_password, reset_mfa: !!b.reset_mfa, team_changed: team !== cur.team_id }), req.user]);
@@ -477,7 +496,7 @@ function setup(app, pool, { mailer, publicDir }) {
   app.get('/api/admin/logins', async (req, res) => { const r = await pool.sys('SELECT l.at, l.email, l.ok, l.reason, l.ip, u.name FROM mgl.login_log l LEFT JOIN mgl.app_user u ON u.id = l.user_id ORDER BY l.at DESC LIMIT 300'); res.json({ items: r.rows }); });
 
   /* ---- pages: every module needs a signed-in user; the user is handed to the page ---- */
-  const PAGES = { '/': 'portal.html', '/portal.html': 'portal.html', '/quotation.html': 'quotation.html', '/booking.html': 'booking.html', '/crm.html': 'crm.html', '/doc-receipt.html': 'doc-receipt.html', '/documentation.html': 'documentation.html', '/invoice.html': 'invoice.html', '/dashboard.html': 'dashboard.html' };
+  const PAGES = { '/integrations.html': 'integrations.html', '/': 'portal.html', '/portal.html': 'portal.html', '/quotation.html': 'quotation.html', '/booking.html': 'booking.html', '/crm.html': 'crm.html', '/doc-receipt.html': 'doc-receipt.html', '/documentation.html': 'documentation.html', '/invoice.html': 'invoice.html', '/dashboard.html': 'dashboard.html' };
   const cache = {};
   /* pages are cached split at every real <script> tag, so each response can stamp its own CSP nonce on them */
   const page = f => { const p = path.join(publicDir, f), m = fs.statSync(p).mtimeMs; if (!cache[f] || cache[f].m !== m) cache[f] = { m, parts: scriptSplit(fs.readFileSync(p, 'utf8')) }; return cache[f].parts; };
@@ -497,12 +516,25 @@ function setup(app, pool, { mailer, publicDir }) {
       const u = await sessionUser(req);
       if (!u) return res.redirect(302, '/login.html' + (req.path === '/' ? '' : '?next=' + encodeURIComponent(req.path)));
       if ((u.must_change || mfaRequired(u)) && PAGES[req.path] !== 'portal.html') return res.redirect(302, '/portal.html#account');
+      if (PAGES[req.path] === 'integrations.html' && !(u.role === 'management' && u.api_admin)) return res.redirect(302, '/');
       const me = JSON.stringify(meJson(u)).replace(/</g, '\\u003c');
-      sendPage(res, PAGES[req.path], `<script>window.MGL_ME=${me};window.MGL_IDLE=${IDLE_MIN};</script><script src="/mgl-auth.js"></script>`);
+      /* QuickBooks item mapping is kept once, in API & Integrations; Quotation and Invoice receive it with the page */
+      const shared = cfg && ['quotation.html', 'invoice.html'].includes(PAGES[req.path]) ? JSON.stringify({ qbo: { item_map: await cfg.getJson('qbo.item_map'), default_item: (await cfg.get('qbo.default_item')) || '', post_as: (await cfg.get('qbo.post_as')) || 'breakup' } }).replace(/</g, '\\u003c') : 'null';
+      sendPage(res, PAGES[req.path], `<script>window.MGL_ME=${me};window.MGL_IDLE=${IDLE_MIN};window.MGL_CFG=${shared};</script><script src="/mgl-auth.js"></script>`);
     } catch (e) { next(e); }
   });
 
-  return { ALS, hashPw, pwProblem };
+  /* tell every API administrator by email when API settings or API administrator access change */
+  async function alertApiAdmins(req, what) {
+    try {
+      if (!(await mailOn())) return;
+      const to = (await pool.sys("SELECT email FROM mgl.app_user WHERE api_admin AND active AND role = 'management'")).rows.map(r => r.email);
+      if (!to.length) return;
+      const when = new Date().toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }) + ' New York time';
+      await email.send({ to, subject: 'MGL Operations — API settings changed', text: `${what}\n\nChanged by: ${req.auth.name} <${req.auth.email}>\nWhen: ${when}\nFrom IP address: ${ipOf(req)}\n\nIf you did not expect this change, sign in to MGL Operations, open API & Integrations and check the settings, then change your password.\n\nMiami Global Lines` });
+    } catch (e) { console.error('API administrator alert:', e.message); }
+  }
+  return { ALS, hashPw, pwProblem, checkPw, alertApiAdmins };
 }
 
 /* first Management user: ADMIN_EMAIL / ADMIN_PASSWORD on start-up, or `node server.js --create-admin email "Name" password` */
@@ -511,8 +543,8 @@ async function ensureAdmin(pool, email, name, password) {
   const n = (await pool.sys('SELECT count(*)::int AS n FROM mgl.app_user')).rows[0].n;
   if (n && !process.argv.includes('--create-admin')) return null;
   const bad = pwProblem(password); if (bad) throw new Error('Admin password: ' + bad);
-  await pool.sys(`INSERT INTO mgl.app_user (email, name, role, pass_hash, must_change, created_by) VALUES (lower($1), $2, 'management', $3, false, 'setup')
-    ON CONFLICT ((lower(email))) DO UPDATE SET role = 'management', active = true, pass_hash = EXCLUDED.pass_hash, failed_logins = 0, locked_until = NULL, ${NO_MFA}`, [email, name || 'Administrator', await hashPw(password)]);
+  await pool.sys(`INSERT INTO mgl.app_user (email, name, role, pass_hash, must_change, created_by, api_admin) VALUES (lower($1), $2, 'management', $3, false, 'setup', true)
+    ON CONFLICT ((lower(email))) DO UPDATE SET role = 'management', active = true, pass_hash = EXCLUDED.pass_hash, failed_logins = 0, locked_until = NULL, api_admin = true, ${NO_MFA}`, [email, name || 'Administrator', await hashPw(password)]);
   return email;
 }
 async function checkDbRole(pool) {

@@ -84,13 +84,10 @@ v_reports = '''<section class="view" data-view="reports" hidden>
 </section>'''
 
 v_settings = f'''<section class="view" data-view="settings" hidden>
-<div class="vh"><div><h1>Settings &amp; API</h1><p>Team, alert thresholds, PostgreSQL storage and AI.</p></div></div>
+<div class="vh"><div><h1>Settings</h1><p>Team and alert thresholds.</p></div></div>
 <section class="card"><h2><span class="num">1</span>Team &amp; alerts</h2><div class="g g4">{S('Your name', 'me', ph='e.g. Sayed Haider')}{S('Account owners (comma separated)', 'owners', cls='span3', ph='Sayed Haider, Maria Lopez, Rahul Mehta')}{S('Alert before expiry (days)', 'alertDays', typ='number')}{S('Customer "no contact" warning after (days)', 'staleDays', typ='number')}{S('Default currency', 'currency')}</div></section>
-<section class="card"><h2><span class="num">2</span>Data storage — PostgreSQL</h2><p class="note"><b>Browser only</b> keeps the CRM in this browser. <b>PostgreSQL server</b> stores companies, contacts, activities and import logs in the company database — the same server as Freight Quotation and Booking, so the future dashboard can link customers and vendors to every MGL Ref.</p>
-<div class="g g4">{S('Storage', 'storage.mode', opts=[('local', 'Browser only'), ('api', 'PostgreSQL server')])}{S('API base URL', 'storage.url', cls='span2', ph='https://ops.miamigloballines.com')}{S('API key', 'storage.key', typ='password')}{S('Your name (audit trail)', 'storage.user')}</div>
-<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn" data-act="st-test">Test connection</button><button class="btn" data-act="st-sync">Reload from server</button><button class="btn" data-act="st-upload">Upload this browser's companies</button></div></section>
-<section class="card"><h2><span class="num">3</span>AI assistant</h2><p class="note">Built-in AI works offline: smart column matching, duplicate detection, compliance checks, clean-up, business-card reader, vendor search and insights. With PostgreSQL storage and <code>ANTHROPIC_API_KEY</code> on the server, AI also maps unusual spreadsheets, answers questions about your CRM, writes summaries and improves emails. The key never reaches the browser.</p>
-<div class="g g3">{S('Custom AI endpoint (optional)', 'ai.endpoint', cls='span2', ph='Blank = PostgreSQL API /api/ai')}{S('Auth header (optional)', 'ai.key')}</div><div style="margin-top:8px"><button class="btn" data-act="ai-test">Test AI</button></div></section></section>'''
+
+<section class="card"><h2><span class="num">🔌</span>Connections</h2><p class="note" style="margin:0">Email, QuickBooks, the AI assistant and carrier APIs are set up once for the whole company in <b>API &amp; Integrations</b> (Management — API administrators). Nothing to set here.</p></section></section>'''
 
 nav = ''.join(f'<a href="#" data-nav="{k}">{I[k]}{t}{c}</a>' for k, t, c in [('dash', 'Dashboard', ''), ('orgs', 'Companies', '<span class="cnt" id="cnt-orgs">0</span>'), ('contacts', 'Contacts', ''), ('acts', 'Activities &amp; tasks', '<span class="cnt od" id="cnt-acts" hidden>0</span>'), ('import', 'Import CSV / Excel', ''), ('reports', 'Reports &amp; insights', '')])
 
@@ -134,7 +131,7 @@ EXTRA = '''
 body = f'''<div class="sticky"><header class="top"><a class="logo" href="#" data-nav="dash" aria-label="Miami Global Lines — CRM"><img class="brandlogo" src="data:image/png;base64,{LOGO}" alt="MGL — Miami Global Lines"><span class="modtag">CRM<br>Database</span></a>
 <div class="search"><input id="gsearch" placeholder="Search companies, contacts, codes…" aria-label="Search" data-gnav="orgs"></div>
 <span class="sp"></span><span class="saved" id="saved"></span><button class="btn" data-nav="import">⬆ Import</button><button class="btn btn-p" data-act="new">＋ New company</button></header></div>
-<div class="layout"><nav class="nav"><div class="grp">CRM</div>{nav}<div class="grp">Admin</div><a href="#" data-nav="settings">{I["settings"]}Settings &amp; API</a></nav>
+<div class="layout"><nav class="nav"><div class="grp">CRM</div>{nav}<div class="grp">Admin</div><a href="#" data-nav="settings">{I["settings"]}Settings</a></nav>
 <main class="main">{v_dash}{v_orgs}{v_org}{v_contacts}{v_acts}{v_import}{v_reports}{v_settings}</main>{aside}</div>
 <datalist id="ownerlist"></datalist><datalist id="countrylist"></datalist>
 <div class="modal" id="modal"><div class="dlg" role="dialog" aria-modal="true"><div class="dlg-h"><h3 id="m-t"></h3><button class="x" data-act="close" aria-label="Close">✕</button></div><div class="dlg-b" id="m-b"></div><div class="dlg-f" id="m-f"></div></div></div><div id="toast"></div>'''

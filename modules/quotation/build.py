@@ -184,11 +184,8 @@ reports = '''
 
 settings = f'''
 <section class="view" data-view="settings" hidden>
-<div class="vh"><div><h1>Settings &amp; integrations</h1><p>Data storage, numbering, company details, exchange rates, QuickBooks Online and AI assistant.</p></div></div>
-<section class="card"><h2><span class="num">0</span>Data storage — PostgreSQL</h2>
-<p class="note"><b>Browser only</b> keeps quotations in this browser (good for trying it out). <b>PostgreSQL server</b> saves every quotation to your company database through the MGL Quotation API: shared by all users, MGL Refs issued by the database, revisions and audit log kept. If the server is briefly unreachable, changes wait in this browser and sync automatically.</p>
-<div class="g g4">{s('Storage', 'storage.mode', opts=[('local', 'Browser only'), ('api', 'PostgreSQL server')])}{s('API base URL', 'storage.url', cls='s2', ph='https://quotes.miamigloballine.com')}{s('API key', 'storage.key', typ='password', ph='X-API-Key from the server .env')}{s('Your name (audit trail)', 'storage.user', ph='e.g. Sayed Haider')}</div>
-<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn" data-act="st-test">Test connection</button><button class="btn" data-act="st-sync">Reload from server</button><button class="btn" data-act="st-upload">Upload this browser's quotations</button><button class="btn" data-act="st-pushset">Save these settings for everyone</button><button class="btn" data-act="st-pullset">Load company settings</button></div></section>
+<div class="vh"><div><h1>Settings</h1><p>Numbering, company details, defaults and exchange rates.</p></div></div>
+<section class="card"><h2><span class="num">0</span>Company-wide settings</h2><p class="note" style="margin-top:0">Management can save these Quotation settings (letterhead, numbering, defaults, exchange rates) for everyone; anyone can load them into this browser. QuickBooks item mapping and other connections are in <b>API &amp; Integrations</b>.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="st-pushset">Save these settings for everyone</button><button class="btn" data-act="st-pullset">Load company settings</button></div></section>
 <section class="card"><h2><span class="num">1</span>MGL Ref numbering</h2>
 <p class="note">One MGL Ref per job for every mode (FCL, LCL, OOG, Breakbulk, RoRo, Air). Child numbers hang off it: <b>-Q1</b> quotation revisions, <b>-I1</b> invoices. Numbers are never reused, so gaps stay auditable and all modules report on the same key.</p>
 <div class="g g4">{s('Prefix', 'prefix', ph='MGL')}{s('Next sequence no.', 'nextSeq', typ='number', extra=' min="1"')}{s('Digits', 'digits', opts=['4', '5', '6'])}<label class="chk"><input type="checkbox" data-s="resetYearly"><span>Restart at 1 each January</span></label></div>
@@ -198,19 +195,12 @@ settings = f'''
 <section class="card"><h2><span class="num">3</span>Quotation defaults</h2><div class="g g4">
 {s('Target margin %', 'marginTarget', typ='number')}{s('Validity FCL (days)', 'validity.FCL', typ='number')}{s('Validity LCL (days)', 'validity.LCL', typ='number')}{s('Validity OOG (days)', 'validity.OOG', typ='number')}{s('Validity Breakbulk (days)', 'validity.BB', typ='number')}{s('Validity RoRo (days)', 'validity.RORO', typ='number')}{s('Validity Air (days)', 'validity.AIR', typ='number')}{s('Validity Trucking (days)', 'validity.TRUCK', typ='number')}{s('Default currency', 'base', opts=CUR)}{s('PDF paper size', 'paper', opts=[('letter', 'US Letter'), ('a4', 'A4')])}{s('Always CC on quotation emails', 'emailCc', cls='s3', ph='e.g. sales@miamigloballines.com, ops@…')}</div>
 <div class="subhead">Rates of exchange — value of 1 unit in USD (update before quoting)</div><div class="g g4" id="fx"></div></section>
-<section class="card"><h2><span class="num">4</span>QuickBooks Online (API)</h2>
-<p class="note">Quotations post to QuickBooks as <b>Estimates</b> (DocNumber = quotation no., MGL Ref in the private note). The QuickBooks keys live on the server (<code>QBO_*</code> in the API's .env), never in this page. With PostgreSQL storage on, leave the endpoint blank — the API's <code>/api/qbo</code> route is used. Without any endpoint, "Push to QB" shows the exact Estimate JSON to copy.</p>
-<div class="g g4">{s('Environment', 'qb.env', opts=['sandbox', 'production'])}{s('Company (Realm) ID', 'qb.realm', ph='e.g. 9130 3570 …')}{s('Custom endpoint (optional)', 'qb.endpoint', cls='s2', ph='Blank = PostgreSQL API /api/qbo')}{s('Auth header for custom endpoint', 'qb.key', cls='s2', ph='Bearer … (optional)')}{s('Default QB item for unmapped charges', 'qb.defItem', ph='e.g. Freight Services')}</div>
-<div class="subhead">Charge code → QuickBooks item mapping</div><div class="g g4" id="qbmap"></div>
-<div style="margin-top:12px"><button class="btn" data-act="qb-test">Test connection</button></div></section>
-<section class="card"><h2><span class="num">5</span>AI assistant</h2>
-<p class="note">The built-in assistant works offline (reads inquiries, loads charge templates, learns rates from past quotes, checks margin and terms). For free-form questions and AI-written emails, set <code>ANTHROPIC_API_KEY</code> on the API server — with PostgreSQL storage on, the page uses <code>/api/ai</code> automatically. The AI key never reaches the browser.</p>
-<div class="g g3">{s('Custom AI endpoint (optional)', 'ai.endpoint', cls='s2', ph='Blank = PostgreSQL API /api/ai')}{s('Auth header (optional)', 'ai.key', ph='Bearer …')}</div>
-<div style="margin-top:12px"><button class="btn" data-act="ai-test">Test AI endpoint</button></div></section>
+
+<section class="card"><h2><span class="num">🔌</span>Connections</h2><p class="note" style="margin:0">Email, QuickBooks, the AI assistant and carrier APIs are set up once for the whole company in <b>API &amp; Integrations</b> (Management — API administrators). Nothing to set here.</p></section>
 </section>'''
 
 nav = ''.join(f'<a href="#" data-nav="{k}">{I[k]}{t}</a>' for k, t in [('quote', 'Freight Quotation'), ('reports', 'Quotation Register')])
-nav2 = ''.join(f'<a href="#" data-nav="{k}">{I[k]}{t}</a>' for k, t in [('settings', 'Settings & API')])
+nav2 = ''.join(f'<a href="#" data-nav="{k}">{I[k]}{t}</a>' for k, t in [('settings', 'Settings')])
 
 aside = '''
 <aside class="aside">

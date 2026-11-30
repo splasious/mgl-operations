@@ -15,6 +15,7 @@ MODULES = {  # module folder: (built file, page served by the server)
     'invoice': ('out/MGL-Invoice.html', 'invoice.html'),
     'dashboard': ('out/MGL-Dashboard.html', 'dashboard.html'),
     'portal': (None, None),   # writes server/public/portal.html and login.html itself
+    'integrations': (None, None),   # API & Integrations: writes server/public/integrations.html itself
 }
 if not os.path.isdir(os.path.join(ROOT, 'node_modules', 'jspdf')):
     sys.exit('Run "npm install" in the project folder first.')

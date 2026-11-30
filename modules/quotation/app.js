@@ -1006,7 +1006,7 @@ async function qbPush(kind) {
   const json = JSON.stringify(body, null, 2);
   const manual = note => modal(`QuickBooks ${kind} payload`, `<p class="note">${note}</p><pre class="code">${esc(json)}</pre>`, `<button class="btn" data-copy="qb">Copy JSON</button>`);
   const ep = qbEndpoint();
-  if (!ep) { manual('No QuickBooks endpoint yet. Switch Settings → Data storage to the PostgreSQL server (its /api/qbo route posts to QuickBooks), or enter your own middleware URL. This is the exact QuickBooks Online API body for <code>/v3/company/{realmId}/estimate</code>; names in CustomerRef/ItemRef are resolved to QuickBooks IDs by the server.'); $('#m-f [data-copy]').onclick = () => copy(json); return; }
+  if (!ep) { manual('QuickBooks is not connected yet — an API administrator connects it in API & Integrations → QuickBooks. Meanwhile, copy the Estimate below into QuickBooks by hand.'); $('#m-f [data-copy]').onclick = () => copy(json); return; }
   toast('Sending to QuickBooks…');
   try {
     const r = await fetch(ep, { method: 'POST', headers: hdrs(S.qb.key), body: JSON.stringify(body) });
@@ -1054,7 +1054,8 @@ function exportCSV() {
 /* ======================= settings ======================= */
 function renderSettings() {
   $('#fx').innerHTML = CUR.map(c => `<label class="f"><span>1 ${c} =</span><input type="number" step="any" data-s="fx.${c}" ${c === 'USD' ? 'readonly' : ''}><small class="hint">USD</small></label>`).join('');
-  $('#qbmap').innerHTML = CC.concat([{ code: 'OTH', name: 'Other' }]).map(c => `<label class="f"><span> ${esc(c.code)} · ${esc(c.name)}</span><input data-s="qb.map.${esc(c.code)}" placeholder="${esc(S.qb.defItem || 'QB item name or ID')}"></label>`).join('');
+  /* QuickBooks item mapping now lives in API & Integrations */
+  if ($('#qbmap')) $('#qbmap').innerHTML = CC.concat([{ code: 'OTH', name: 'Other' }]).map(c => `<label class="f"><span> ${esc(c.code)} · ${esc(c.name)}</span><input data-s="qb.map.${esc(c.code)}" placeholder="${esc(S.qb.defItem || 'QB item name or ID')}"></label>`).join('');
   $$('[data-s]').forEach(el => { const v = getP(S, el.dataset.s); if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? ''; });
   $('#refpreview').textContent = apiOn() ? 'issued by PostgreSQL (mgl.next_mgl_ref)' : refFor(Math.max(1, parseInt(S.nextSeq) || 1));
   $('#st-note').hidden = !apiOn();
@@ -1275,7 +1276,7 @@ if (window.LocPick) ['receipt', 'pol', 'pod', 'delivery', 'via'].forEach(k => Lo
   const last = LS.get('mgl_last', null);
   if (last && FILES[last]) load(last);
   else { const any = Object.keys(FILES).sort().pop(); if (any) load(any); else await newJob(); }
-  if (!R) { R = blank('OFFLINE'); renderAll(); toast('Server unreachable and no local copy — check Settings → Data storage', 'err'); }
+  if (!R) { R = blank('OFFLINE'); renderAll(); toast('Server unreachable and no copy in this browser — check your connection and try again', 'err'); }
   refreshLists(); show('quote'); setStatus();
   if (apiOn() && PENDING.size) flush();
   window.addEventListener('online', () => flush());

@@ -12,7 +12,6 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const { Pool } = require('pg');
-const nodemailer = require('nodemailer');
 
 /* Use a DIRECT (non-pooled) connection: each request sets its user/role on its connection (row-level security).
    On Vercel + Neon that is DATABASE_URL_UNPOOLED; a transaction-mode pooler (PgBouncer) must not be used. */
@@ -20,10 +19,10 @@ const DB_URL = process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON
 const pool = new Pool({ connectionString: DB_URL, max: process.env.VERCEL ? 3 : 10, idleTimeoutMillis: 10000, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : undefined });
 pool.on('error', e => console.error('PostgreSQL connection lost:', e.message));   // keep serving; the pool reconnects
 const PORT = +process.env.PORT || 8080;
-/* SMTP for "Send now from MGL server" (Office 365: smtp.office365.com:587, Gmail Workspace: smtp.gmail.com:587). SMTP_HOST=json = test mode (no real send). */
-const mailer = !process.env.SMTP_HOST ? null : process.env.SMTP_HOST === 'json' ? nodemailer.createTransport({ jsonTransport: true })
-  : nodemailer.createTransport({ host: process.env.SMTP_HOST, port: +process.env.SMTP_PORT || 587, secure: process.env.SMTP_SECURE === 'true',
-      auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined });
+/* Outside connections — email, QuickBooks, AI, INTTRA, carrier APIs: settings from the API & Integrations module
+   (keys encrypted with MGL_SECRET_KEY), falling back to the .env. SMTP server "json" = test mode (nothing is sent). */
+const CFG = require('./integrations/config')(pool);
+const EMAIL = require('./integrations/email')(CFG);
 
 /* ---------------- migrate ---------------- */
 async function migrate(onlyIfChanged) {
@@ -41,7 +40,7 @@ async function migrate(onlyIfChanged) {
 if (process.argv.includes('--migrate')) { migrate(false).then(() => pool.end()).catch(e => { console.error(e); process.exit(1); }); return; }
 if (process.argv.includes('--create-admin')) {   // node server.js --create-admin you@miamigloballines.com "Your Name" 'Str0ng-Passw0rd'
   const [email, name, pw] = process.argv.slice(process.argv.indexOf('--create-admin') + 1);
-  const A = require('./auth'); A.setup(express(), pool, { mailer: null, publicDir: path.join(__dirname, 'public') });
+  const A = require('./auth'); A.setup(express(), pool, { email: null, cfg: null, publicDir: path.join(__dirname, 'public') });
   A.ensureAdmin(pool, email, name, pw).then(e => { console.log(e ? 'Management user ready: ' + e : 'Give email, name and password'); return pool.end(); }).catch(e => { console.error(e.message); process.exit(1); });
   return;
 }
@@ -66,7 +65,7 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '25mb' }));
 const PUBLIC = path.join(__dirname, 'public');
 /* login, sessions, hierarchy security, admin & portal API — must come before every other route */
-const AUTH = require('./auth').setup(app, pool, { mailer, publicDir: PUBLIC });
+const AUTH = require('./auth').setup(app, pool, { email: EMAIL, cfg: CFG, publicDir: PUBLIC });
 app.use((req, res, next) => (req.method === 'GET' && /\.html?$/i.test(req.path) && req.path !== '/login.html') ? res.redirect(302, '/') : next());
 app.use('/', express.static(PUBLIC, { index: false }));
 /* object-level authorization for actions that leave the system: the user must be able to see the record */
@@ -122,7 +121,7 @@ const audit = (c, ref, action, detail, actor) => c.query('INSERT INTO mgl.audit_
 /* ---------------- health ---------------- */
 app.get('/api/health', wrap(async (req, res) => {
   const r = await pool.query("SELECT now() AS db_time, (SELECT count(*) FROM mgl.job) AS jobs, (SELECT CASE WHEN to_regclass('mgl.crm_org') IS NULL THEN NULL ELSE (SELECT count(*) FROM mgl.crm_org) END) AS crm_orgs");
-  res.json({ ok: true, modules: ['quotation', 'booking', 'crm', 'doc-receipt', 'documentation', 'mis', 'invoice'], db_time: r.rows[0].db_time, jobs: +r.rows[0].jobs, crm_orgs: r.rows[0].crm_orgs == null ? null : +r.rows[0].crm_orgs, smtp: !!mailer });
+  res.json({ ok: true, modules: ['quotation', 'booking', 'crm', 'doc-receipt', 'documentation', 'mis', 'invoice'], db_time: r.rows[0].db_time, jobs: +r.rows[0].jobs, crm_orgs: r.rows[0].crm_orgs == null ? null : +r.rows[0].crm_orgs, smtp: await EMAIL.configured() });
 }));
 
 /* ---------------- MGL Ref allocation (atomic, in the database) ---------------- */
@@ -265,15 +264,15 @@ app.put('/api/quotations/:ref', wrap(async (req, res) => {
 /* ---------------- email quotation PDF ---------------- */
 const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 app.post('/api/email', wrap(async (req, res) => {
-  if (!mailer) return res.status(501).json({ error: 'Email server (SMTP_*) is not configured on the API' });
+  if (!(await EMAIL.configured())) return res.status(501).json({ error: 'The email server is not set up yet — Management: API & Integrations → Email' });
   const { mglRef, quoteNo, to = [], cc = [], subject, text, replyTo, filename, pdfBase64 } = req.body || {};
   const list = [...to, ...cc];
   if (!to.length || list.length > 15 || list.some(e => !EMAIL_RE.test(e))) return res.status(400).json({ error: 'Check the To / Cc addresses' });
   if (!pdfBase64 || pdfBase64.length > 11e6) return res.status(400).json({ error: 'PDF missing or larger than 8 MB' });
   const buf = Buffer.from(pdfBase64, 'base64');
   if (buf.subarray(0, 5).toString() !== '%PDF-') return res.status(400).json({ error: 'Attachment is not a PDF' });
-  const info = await mailer.sendMail({
-    from: process.env.SMTP_FROM || process.env.SMTP_USER, to, cc: cc.length ? cc : undefined, bcc: process.env.SMTP_BCC || undefined,
+  const info = await EMAIL.send({
+    to, cc: cc.length ? cc : undefined, bcc: (await EMAIL.archiveBcc()) || undefined,
     replyTo: EMAIL_RE.test(replyTo || '') ? replyTo : undefined, subject: String(subject || quoteNo || 'Freight quotation').slice(0, 300), text: String(text || ''),
     attachments: [{ filename: String(filename || `${quoteNo || mglRef}.pdf`).replace(/[\\/:*?"<>|]/g, '_'), content: buf, contentType: 'application/pdf' }]
   });
@@ -364,11 +363,11 @@ app.put('/api/carriers', wrap(async (req, res) => {
 /* send booking request by email from the server (SMTP) */
 app.post('/api/bookings/:ref/email', wrap(async (req, res) => {
   const ref = req.params.ref, { carrierId, carrierName, to = [], cc = [], subject, text } = req.body || {};
-  if (!mailer) return res.status(501).json({ error: 'Email server (SMTP_*) is not configured on the API' });
+  if (!(await EMAIL.configured())) return res.status(501).json({ error: 'The email server is not set up yet — Management: API & Integrations → Email' });
   const all = [...to, ...cc];
   if (!to.length || all.length > 15 || all.some(e => !EMAIL_RE.test(e))) return res.status(400).json({ error: 'Check the To / Cc addresses' });
   let info, err = null;
-  try { info = await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, cc: cc.length ? cc : undefined, bcc: process.env.SMTP_BCC || undefined, replyTo: cc[0] || undefined, subject: String(subject || ref).slice(0, 300), text: String(text || '') }); }
+  try { info = await EMAIL.send({ to, cc: cc.length ? cc : undefined, bcc: (await EMAIL.archiveBcc()) || undefined, replyTo: cc[0] || undefined, subject: String(subject || ref).slice(0, 300), text: String(text || '') }); }
   catch (e) { err = e.message; }
   await pool.query('INSERT INTO mgl.booking_message (mgl_ref, carrier_id, channel, to_addr, subject, status, external_id, error, actor) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
     [ref, carrierId || null, 'SERVER', to, subject || null, err ? 'FAILED' : 'SENT', info?.messageId || null, err, req.user]);
@@ -376,29 +375,8 @@ app.post('/api/bookings/:ref/email', wrap(async (req, res) => {
   res.json({ ok: true, messageId: info.messageId, carrier: carrierName || carrierId });
 }));
 
-/* carrier API gateway (DCSA Booking 2.0 / INTTRA) — credentials only in env:
- *   CARRIER_API_<ID>_URL, CARRIER_API_<ID>_TOKEN   e.g. CARRIER_API_MAERSK_URL=https://…/v2/bookings
- *   INTTRA_API_URL, INTTRA_API_TOKEN
- */
-app.post('/api/bookings/:ref/submit', wrap(async (req, res) => {
-  const ref = req.params.ref, { carrierId, channel, payload } = req.body || {};
-  if (!carrierId || !payload) return res.status(400).json({ error: 'carrierId and payload are required' });
-  const key = String(carrierId).toUpperCase().replace(/[^A-Z0-9]/g, '_');
-  const url = channel === 'INTTRA' ? process.env.INTTRA_API_URL : process.env[`CARRIER_API_${key}_URL`];
-  const token = channel === 'INTTRA' ? process.env.INTTRA_API_TOKEN : process.env[`CARRIER_API_${key}_TOKEN`];
-  const body = JSON.parse(JSON.stringify(payload)); delete body._mgl;
-  if (!url) {
-    await pool.query('INSERT INTO mgl.booking_message (mgl_ref, carrier_id, channel, status, payload, error, actor) VALUES ($1,$2,$3,$4,$5,$6,$7)', [ref, carrierId, channel || 'DCSA', 'NOT_CONFIGURED', JSON.stringify(body), 'No API URL configured', req.user]);
-    return res.status(501).json({ error: `API for ${carrierId} is not configured on the server (${channel === 'INTTRA' ? 'INTTRA_API_URL' : `CARRIER_API_${key}_URL`})`, payload: body });
-  }
-  let r, j = {}, err = null;
-  try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }); j = await r.json().catch(() => ({})); if (!r.ok) err = j.message || j.errors?.[0]?.message || ('HTTP ' + r.status); }
-  catch (e) { err = e.message; }
-  const extId = j.carrierBookingRequestReference || j.carrierBookingReference || j.bookingReference || null;
-  await pool.query('INSERT INTO mgl.booking_message (mgl_ref, carrier_id, channel, status, external_id, payload, error, actor) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [ref, carrierId, channel || 'DCSA', err ? 'FAILED' : 'ACCEPTED', extId, JSON.stringify(body), err, req.user]);
-  if (err) return res.status(502).json({ error: err });
-  res.json({ ok: true, carrierBookingNo: j.carrierBookingReference || null, requestReference: extId });
-}));
+/* carrier booking APIs + INTTRA (server/integrations/carriers.js) */
+const CARRIERS = require('./integrations/carriers')(app, { pool, CFG, wrap });
 
 /* =====================================================================
  * CRM MODULE
@@ -467,147 +445,15 @@ app.get('/api/settings', wrap(async (req, res) => {
 }));
 app.put('/api/settings', wrap(async (req, res) => {
   const s = { ...(req.body?.settings || {}) };
-  if (s.qb) s.qb = { ...s.qb, key: undefined };           // never store secrets from the browser
-  if (s.ai) s.ai = { ...s.ai, key: undefined };
-  if (s.storage) s.storage = undefined;
+  delete s.qb; delete s.ai; delete s.storage;           // connections live in API & Integrations, never in page settings
   await pool.query(`INSERT INTO mgl.app_setting (key, value, updated_by) VALUES ('quotation_ui',$1,$2)
     ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now(), updated_by=EXCLUDED.updated_by`, [JSON.stringify(s), req.user]);
   res.json({ ok: true });
 }));
 
-/* ---------------- QuickBooks Online (OAuth connect + Estimate / Invoice / Credit memo) ----------------
- * Server env: QBO_CLIENT_ID, QBO_CLIENT_SECRET, QBO_REDIRECT_URI (= https://<server>/api/qbo/callback), QBO_ENV=sandbox|production.
- * Click "Connect to QuickBooks" in the Invoice module once: the refresh token + realm (company id) are saved in mgl.app_setting.
- * QBO_REALM_ID / QBO_REFRESH_TOKEN env values still work as a fallback. Intuit rotates refresh tokens; the newest is always kept.
- */
-const crypto = require('crypto');
-const QBO_TOKEN_URL = () => process.env.QBO_TOKEN_URL || 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
-const QBO_BASE = () => process.env.QBO_API_BASE || (process.env.QBO_ENV === 'production' ? 'https://quickbooks.api.intuit.com' : 'https://sandbox-quickbooks.api.intuit.com');
-const qboBasic = () => 'Basic ' + Buffer.from(`${process.env.QBO_CLIENT_ID}:${process.env.QBO_CLIENT_SECRET}`).toString('base64');
-const setSetting = (k, v) => pool.sys(`INSERT INTO mgl.app_setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, [k, JSON.stringify(v)]);
-const getSetting = async k => (await pool.sys('SELECT value FROM mgl.app_setting WHERE key=$1', [k])).rows[0]?.value;
-let QBO_REALM = null, QBO_ACCESS = null;
-async function qboToken() {
-  if (QBO_ACCESS && QBO_ACCESS.exp > Date.now() + 60000) return QBO_ACCESS.token;
-  const refresh = (await getSetting('qbo_refresh_token'))?.token || process.env.QBO_REFRESH_TOKEN;
-  QBO_REALM = (await getSetting('qbo_realm'))?.id || process.env.QBO_REALM_ID || null;
-  if (!process.env.QBO_CLIENT_ID || !refresh || !QBO_REALM) { const e = new Error('QuickBooks is not connected — set QBO_CLIENT_ID / QBO_CLIENT_SECRET / QBO_REDIRECT_URI on the server, then use "Connect to QuickBooks"'); e.status = 501; throw e; }
-  const r = await fetch(QBO_TOKEN_URL(), { method: 'POST', headers: { Authorization: qboBasic(), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error('QuickBooks sign-in expired — reconnect in Settings (' + (j.error || r.status) + ')'); e.status = 502; throw e; }
-  if (j.refresh_token && j.refresh_token !== refresh) await setSetting('qbo_refresh_token', { token: j.refresh_token });
-  QBO_ACCESS = { token: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
-  return j.access_token;
-}
-async function qbo(token, method, p, body, opt = {}) {
-  const r = await fetch(`${QBO_BASE()}/v3/company/${QBO_REALM}/${p}${p.includes('?') ? '&' : '?'}minorversion=75`, {
-    method, headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': opt.octet ? 'application/octet-stream' : 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error('QuickBooks: ' + (j.Fault?.Error?.[0]?.Detail || j.Fault?.Error?.[0]?.Message || r.status)); e.status = r.status === 401 ? 502 : 502; if (r.status === 401) QBO_ACCESS = null; throw e; }
-  return j;
-}
-const qq = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-async function qboFind(token, entity, field, name) { const j = await qbo(token, 'GET', `query?query=${encodeURIComponent(`select * from ${entity} where ${field} = '${qq(name)}'`)}`); return j.QueryResponse?.[entity]?.[0] || null; }
-async function qboRef(token, entity, field, name, cache, fallback) {
-  const k = entity + ':' + name; if (cache[k]) return cache[k];
-  let x = await qboFind(token, entity, field, name);
-  if (!x && fallback && fallback !== name) { x = await qboFind(token, entity, field, fallback); }
-  if (!x) { const e = new Error(`QuickBooks ${entity} "${name}" not found — create it in QuickBooks or map it in Settings`); e.status = 422; throw e; }
-  return (cache[k] = x.Id);
-}
-async function qboCustomer(token, cust, cache) {
-  const name = String(cust?.name || '').trim().slice(0, 100); if (!name) { const e = new Error('Bill-to company is missing'); e.status = 400; throw e; }
-  const found = await qboFind(token, 'Customer', 'DisplayName', name); if (found) return { id: found.Id, created: false };
-  const lines = String(cust.address || '').split('\n').map(s => s.trim()).filter(Boolean);
-  const body = { DisplayName: name, CompanyName: name, ...(cust.email ? { PrimaryEmailAddr: { Address: cust.email } } : {}), ...(lines.length ? { BillAddr: Object.fromEntries(lines.slice(0, 4).map((l, k) => ['Line' + (k + 1), l.slice(0, 500)])) } : {}),
-    ...(cust.currency && cust.currency !== (process.env.QBO_HOME_CURRENCY || 'USD') ? { CurrencyRef: { value: cust.currency } } : {}) };
-  const j = await qbo(token, 'POST', 'customer', body); return { id: j.Customer.Id, created: true };
-}
-/* OAuth state is signed (HMAC) instead of kept in memory, so the callback works on any server instance (Vercel) */
-const qboSign = v => crypto.createHmac('sha256', String(process.env.QBO_CLIENT_SECRET || '') + ':mgl-qbo-state').update(v).digest('base64url');
-const qboState = user => { const v = Buffer.from(JSON.stringify({ u: user || '', t: Date.now(), n: crypto.randomBytes(8).toString('hex') })).toString('base64url'); return v + '.' + qboSign(v); };
-const qboCheckState = s => { const [v, sig] = String(s || '').split('.'); if (!v || !sig) return null; const want = qboSign(v);
-  if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
-  try { const o = JSON.parse(Buffer.from(v, 'base64url').toString()); return Date.now() - o.t < 15 * 60000 ? { user: o.u, at: o.t } : null; } catch { return null; } };
-app.get('/api/qbo/connect', (req, res) => {
-  if (!process.env.QBO_CLIENT_ID || !process.env.QBO_REDIRECT_URI) return res.status(501).send('<h3>QuickBooks app keys are not set on the server</h3><p>Set QBO_CLIENT_ID, QBO_CLIENT_SECRET and QBO_REDIRECT_URI (https://&lt;this server&gt;/api/qbo/callback), restart, and try again.</p>');
-  const state = qboState(req.user);
-  res.redirect('https://appcenter.intuit.com/connect/oauth2?' + new URLSearchParams({ client_id: process.env.QBO_CLIENT_ID, response_type: 'code', scope: 'com.intuit.quickbooks.accounting', redirect_uri: process.env.QBO_REDIRECT_URI, state }));
-});
-app.get('/api/qbo/callback', wrap(async (req, res) => {
-  const { code, state, realmId, error } = req.query;
-  if (error) return res.status(400).send(`<h3>QuickBooks connection cancelled</h3><p>${String(error).replace(/</g, '&lt;')}</p>`);
-  const st = qboCheckState(state);
-  if (!st || !code || !/^\d+$/.test(realmId || '')) return res.status(400).send('<h3>Invalid or expired QuickBooks sign-in — start again from Settings</h3>');
-  const r = await fetch(QBO_TOKEN_URL(), { method: 'POST', headers: { Authorization: qboBasic(), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: process.env.QBO_REDIRECT_URI }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) return res.status(502).send('<h3>QuickBooks token exchange failed</h3><p>' + String(j.error || r.status).replace(/</g, '&lt;') + '</p>');
-  await setSetting('qbo_refresh_token', { token: j.refresh_token }); await setSetting('qbo_realm', { id: realmId, connected_at: new Date().toISOString(), by: st.user });
-  QBO_ACCESS = { token: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 }; QBO_REALM = realmId;
-  await pool.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) VALUES (NULL,$1,$2,$3)', ['QBO_CONNECTED', JSON.stringify({ realmId }), st.user]);
-  res.send('<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;padding:40px"><h2 style="color:#067647">✓ QuickBooks connected</h2><p>Company ID ' + realmId + '. You can close this window.</p><script nonce="' + (res.locals.cspNonce || '') + '">setTimeout(()=>window.close(),2500)</script>');
-}));
-const QB_ENT = { invoice: 'Invoice', creditmemo: 'CreditMemo' };
-async function qboPayments(t, inv) {
-  const out = [];
-  for (const lt of (inv.LinkedTxn || []).filter(x => x.TxnType === 'Payment').slice(0, 20)) {
-    const p = (await qbo(t, 'GET', `payment/${lt.TxnId}`)).Payment; if (!p) continue;
-    const applied = (p.Line || []).filter(l => (l.LinkedTxn || []).some(x => x.TxnId === inv.Id && x.TxnType === 'Invoice')).reduce((a, l) => a + (+l.Amount || 0), 0);
-    out.push({ id: p.Id, date: p.TxnDate, amount: applied || +p.TotalAmt, ref: p.PaymentRefNum || '', method: p.PaymentMethodRef?.name || 'QuickBooks payment' });
-  }
-  return out;
-}
-app.post('/api/qbo', wrap(async (req, res) => {
-  const { action, mglRef, payload, entity = 'invoice', qbId, invoiceId, customer, email } = req.body || {};
-  const ENT = Object.hasOwn(QB_ENT, entity) ? QB_ENT[entity] : null; if (!ENT && action !== 'ping' && action !== 'createEstimate') return res.status(400).json({ error: 'entity must be invoice or creditmemo' });
-  if (action === 'ping') { const t = await qboToken(); const j = await qbo(t, 'GET', `companyinfo/${QBO_REALM}`); return res.json({ ok: true, company: j.CompanyInfo?.CompanyName, realm: QBO_REALM }); }
-  const t = await qboToken(), cache = {};
-  if (action === 'createEstimate') {   // quotation module
-    const est = JSON.parse(JSON.stringify(payload));
-    if (!est.CustomerRef?.value) est.CustomerRef = { value: await qboRef(t, 'Customer', 'DisplayName', est.CustomerRef.name, cache) };
-    for (const l of est.Line || []) { const ir = l.SalesItemLineDetail?.ItemRef; if (ir && !ir.value) l.SalesItemLineDetail.ItemRef = { value: await qboRef(t, 'Item', 'Name', ir.name, cache) }; }
-    if (!est.BillEmail) delete est.BillEmail;
-    const j = await qbo(t, 'POST', 'estimate', est), id = j.Estimate?.Id;
-    await tx(async c => { await c.query(`UPDATE mgl.quotation SET qb_estimate_id=$2, payload=jsonb_set(payload,'{quote,qb_est_id}',to_jsonb($2::text)) WHERE mgl_ref=$1 AND is_current`, [mglRef, id]); await audit(c, mglRef, 'QB_ESTIMATE', { id, doc: est.DocNumber }, req.user); });
-    return res.json({ Estimate: { Id: id, DocNumber: j.Estimate?.DocNumber } });
-  }
-  if (action === 'createInvoice' || action === 'updateInvoice') {
-    const doc = JSON.parse(JSON.stringify(payload || {})); let customerId = doc.CustomerRef?.value, customerCreated = false;
-    const defItem = String(req.body.defaultItem || process.env.QBO_DEFAULT_ITEM || 'Services').slice(0, 100);
-    for (const l of doc.Line || []) { const ir = l.SalesItemLineDetail?.ItemRef; if (ir && !ir.value) l.SalesItemLineDetail.ItemRef = { value: await qboRef(t, 'Item', 'Name', ir.name, cache, defItem) }; }
-    if (!customerId) { const c = await qboCustomer(t, { ...(customer || {}), name: customer?.name || doc.CustomerRef?.name }, cache); customerId = c.id; customerCreated = c.created; }
-    doc.CustomerRef = { value: String(customerId) };
-    for (const k of Object.keys(doc)) if (doc[k] === undefined || doc[k] === null || doc[k] === '') delete doc[k];
-    if (doc.CurrencyRef?.value === (process.env.QBO_HOME_CURRENCY || 'USD')) delete doc.CurrencyRef;
-    if (ENT === 'CreditMemo') ['DueDate', 'ShipDate', 'TrackingNum', 'ShipMethodRef', 'AllowOnlineCreditCardPayment', 'AllowOnlineACHPayment', 'BillEmailCc'].forEach(k => delete doc[k]);
-    if (doc.ShipMethodRef && !doc.ShipMethodRef.value) delete doc.ShipMethodRef;
-    let j;
-    if (action === 'updateInvoice' && qbId) { const curr = (await qbo(t, 'GET', `${entity}/${encodeURIComponent(qbId)}`))[ENT]; j = await qbo(t, 'POST', entity, { ...doc, Id: String(qbId), SyncToken: curr.SyncToken, sparse: false }); }
-    else { if (doc.DocNumber) { const dup = await qbo(t, 'GET', `query?query=${encodeURIComponent(`select Id from ${ENT} where DocNumber = '${qq(doc.DocNumber)}'`)}`); if (dup.QueryResponse?.[ENT]?.length) return res.status(409).json({ error: `QuickBooks already has ${ENT} ${doc.DocNumber} (Id ${dup.QueryResponse[ENT][0].Id})` }); } j = await qbo(t, 'POST', entity, doc); }
-    const x = j[ENT]; let link = '';
-    if (action === 'createInvoice') await pool.sys('INSERT INTO mgl.qbo_doc (qb_id, entity, created_by) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [String(x.Id), entity, req.user]);
-    if (ENT === 'Invoice') { try { link = (await qbo(t, 'GET', `invoice/${x.Id}?include=invoiceLink`)).Invoice?.InvoiceLink || ''; } catch (e) {} }
-    await tx(async c => { if (invoiceId) await c.query('UPDATE mgl.invoice SET qb_id=$2, qb_link=COALESCE(NULLIF($3, \'\'), qb_link), qb_synced_at=now() WHERE id=$1', [invoiceId, x.Id, link]); await audit(c, mglRef || null, action === 'createInvoice' ? 'QB_INVOICE_CREATED' : 'QB_INVOICE_UPDATED', { id: x.Id, doc: x.DocNumber, entity, total: x.TotalAmt, customerCreated }, req.user); });
-    return res.json({ [ENT]: { Id: x.Id, SyncToken: x.SyncToken, DocNumber: x.DocNumber, Balance: x.Balance ?? x.RemainingCredit, TotalAmt: x.TotalAmt, InvoiceLink: link }, customerId, customerCreated });
-  }
-  if (action === 'getInvoice') {
-    const x = (await qbo(t, 'GET', `${entity}/${encodeURIComponent(qbId)}${ENT === 'Invoice' ? '?include=invoiceLink' : ''}`))[ENT];
-    const payments = ENT === 'Invoice' ? await qboPayments(t, x) : [];
-    return res.json({ [ENT]: { Id: x.Id, SyncToken: x.SyncToken, DocNumber: x.DocNumber, Balance: x.Balance ?? x.RemainingCredit, TotalAmt: x.TotalAmt, InvoiceLink: x.InvoiceLink || '', EmailStatus: x.EmailStatus }, payments });
-  }
-  if (action === 'sendInvoice') {
-    if (email && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'Invalid email' });
-    const j = await qbo(t, 'POST', `invoice/${encodeURIComponent(qbId)}/send${email ? '?sendTo=' + encodeURIComponent(email) : ''}`, null, { octet: true });
-    await pool.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) VALUES ($1,$2,$3,$4)', [mglRef || null, 'QB_INVOICE_SENT', JSON.stringify({ id: qbId, email }), req.user]);
-    return res.json({ ok: true, EmailStatus: j.Invoice?.EmailStatus });
-  }
-  res.status(400).json({ error: 'Unknown QuickBooks action' });
-}));
+/* QuickBooks Online (server/integrations/quickbooks.js) */
+const QBO = require('./integrations/quickbooks')(app, { pool, CFG, wrap, tx, audit, EMAIL_RE });
 
-/* ---------------- AI proxy ----------------
- * Set ANTHROPIC_API_KEY (and optionally AI_MODEL). The key stays on the server.
- */
-const AI_SYS = 'You are a senior freight forwarding pricing assistant for Miami Global Line (Miami, USA). Be precise, concise and commercially careful. Never invent rates.';
 /* =====================================================================
  * DOCUMENTATION / DOCK RECEIPT MODULE
  * ===================================================================== */
@@ -675,7 +521,7 @@ app.get('/api/dr-register', wrap(async (req, res) => { const r = await pool.quer
 app.get('/api/dr-cutoffs', wrap(async (req, res) => { const r = await pool.query('SELECT * FROM mgl.v_dock_receipt_cutoffs ORDER BY at'); res.json({ items: r.rows }); }));
 app.get('/api/dr/:id/events', wrap(async (req, res) => { const r = await pool.query('SELECT status, note, actor, at FROM mgl.dock_receipt_event WHERE dr_id=$1 ORDER BY at', [req.params.id]); res.json({ items: r.rows }); }));
 app.post('/api/dr/:id/email', wrap(async (req, res) => {
-  if (!mailer) return res.status(501).json({ error: 'Email server (SMTP_*) is not configured on the API' });
+  if (!(await EMAIL.configured())) return res.status(501).json({ error: 'The email server is not set up yet — Management: API & Integrations → Email' });
   const { to = [], cc = [], subject, text, replyTo, attachments = [] } = req.body || {};
   const list = [...to, ...cc];
   if (!to.length || list.length > 15 || list.some(e => !EMAIL_RE.test(e))) return res.status(400).json({ error: 'Check the To / Cc addresses' });
@@ -687,7 +533,7 @@ app.post('/api/dr/:id/email', wrap(async (req, res) => {
     att.push({ filename: String(a.filename).replace(/[\\/:*?"<>|]/g, '_'), content: buf, contentType: CT[ext] });
   }
   if (!att.length || total > 12e6) return res.status(400).json({ error: 'Attach 1–3 files, max 12 MB in total' });
-  const info = await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, cc: cc.length ? cc : undefined, bcc: process.env.SMTP_BCC || undefined,
+  const info = await EMAIL.send({ to, cc: cc.length ? cc : undefined, bcc: (await EMAIL.archiveBcc()) || undefined,
     replyTo: EMAIL_RE.test(replyTo || '') ? replyTo : undefined, subject: String(subject || 'Dock receipt').slice(0, 300), text: String(text || ''), attachments: att });
   const r = await pool.query('SELECT mgl_ref, dr_no FROM mgl.dock_receipt WHERE id=$1', [req.params.id]);
   await pool.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) VALUES ($1,$2,$3,$4)', [r.rows[0]?.mgl_ref || null, 'DR_EMAIL_SENT', JSON.stringify({ dr_no: r.rows[0]?.dr_no, to, cc, subject, files: att.map(a => a.filename), messageId: info.messageId }), req.user]);
@@ -750,7 +596,7 @@ app.put('/api/mis/targets', wrap(async (req, res) => {
   res.json({ ok: true, saved: items.length });
 }));
 app.post('/api/mis/email', wrap(async (req, res) => {
-  if (!mailer) return res.status(501).json({ error: 'Email server (SMTP_*) is not configured on the API' });
+  if (!(await EMAIL.configured())) return res.status(501).json({ error: 'The email server is not set up yet — Management: API & Integrations → Email' });
   const { to = [], cc = [], subject, text, attachments = [] } = req.body || {};
   if (!to.length || [...to, ...cc].length > 25 || [...to, ...cc].some(e => !EMAIL_RE.test(e))) return res.status(400).json({ error: 'Check the To / Cc addresses' });
   /* only real PDF / Excel / CSV files leave the company mailbox (checked by content, not just by name) */
@@ -763,7 +609,7 @@ app.post('/api/mis/email', wrap(async (req, res) => {
     att.push({ filename: String(a.filename).replace(/[\\/:*?"<>|]/g, '_').slice(0, 120), content: buf, contentType: CT[ext] });
   }
   if (!att.length || att.reduce((n, a) => n + a.content.length, 0) > 15e6) return res.status(400).json({ error: 'Attach 1–3 files, max 15 MB' });
-  const info = await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, cc: cc.length ? cc : undefined, subject: String(subject || 'MGL management report').slice(0, 300), text: String(text || ''), attachments: att });
+  const info = await EMAIL.send({ to, cc: cc.length ? cc : undefined, subject: String(subject || 'MGL management report').slice(0, 300), text: String(text || ''), attachments: att });
   await pool.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) VALUES (NULL,$1,$2,$3)', ['MIS_REPORT_EMAILED', JSON.stringify({ to, cc, subject, files: att.map(a => a.filename) }), req.user]);
   res.json({ ok: true, messageId: info.messageId });
 }));
@@ -819,7 +665,7 @@ app.delete('/api/bl/:id', wrap(async (req, res) => { const r = await pool.query(
 app.get('/api/bl-register', wrap(async (req, res) => { const r = await pool.query('SELECT * FROM mgl.v_bl_register ORDER BY updated_at DESC LIMIT 20000'); res.json({ items: r.rows }); }));
 app.get('/api/bl/:id/events', wrap(async (req, res) => { const r = await pool.query('SELECT status, note, actor, at FROM mgl.bl_event WHERE bl_id=$1 ORDER BY at', [req.params.id]); res.json({ items: r.rows }); }));
 app.post('/api/bl/:id/email', wrap(async (req, res) => {
-  if (!mailer) return res.status(501).json({ error: 'Email server (SMTP_*) is not configured on the API' });
+  if (!(await EMAIL.configured())) return res.status(501).json({ error: 'The email server is not set up yet — Management: API & Integrations → Email' });
   const { to = [], cc = [], subject, text, kind, attachments = [] } = req.body || {};
   if (!to.length || [...to, ...cc].length > 15 || [...to, ...cc].some(e => !EMAIL_RE.test(e))) return res.status(400).json({ error: 'Check the To / Cc addresses' });
   const MAGIC = { pdf: '%PDF-', docx: 'PK', xlsx: 'PK' }, CT = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
@@ -828,20 +674,10 @@ app.post('/api/bl/:id/email', wrap(async (req, res) => {
     if (!MAGIC[ext] || buf.subarray(0, MAGIC[ext].length).toString() !== MAGIC[ext]) return res.status(400).json({ error: `Attachment ${a.filename} is not a valid ${ext.toUpperCase()}` });
     att.push({ filename: String(a.filename).replace(/[\\/:*?"<>|]/g, '_'), content: buf, contentType: CT[ext] }); }
   if (!att.length || total > 15e6) return res.status(400).json({ error: 'Attach 1–3 files, max 15 MB in total' });
-  const info = await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, cc: cc.length ? cc : undefined, bcc: process.env.SMTP_BCC || undefined, subject: String(subject || 'Bill of lading').slice(0, 300), text: String(text || ''), attachments: att });
+  const info = await EMAIL.send({ to, cc: cc.length ? cc : undefined, bcc: (await EMAIL.archiveBcc()) || undefined, subject: String(subject || 'Bill of lading').slice(0, 300), text: String(text || ''), attachments: att });
   const r = await pool.query('SELECT mgl_ref, hbl_no FROM mgl.bl_file WHERE id=$1', [req.params.id]);
   await pool.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) VALUES ($1,$2,$3,$4)', [r.rows[0]?.mgl_ref || null, kind === 'si' ? 'SI_EMAIL_SENT' : 'HBL_EMAIL_SENT', JSON.stringify({ hbl_no: r.rows[0]?.hbl_no, to, cc, subject, files: att.map(a => a.filename), messageId: info.messageId }), req.user]);
   res.json({ ok: true, messageId: info.messageId });
-}));
-/* INTTRA (e2open) shipping-instruction submission — switches on when INTTRA_API_URL / INTTRA_API_TOKEN are set */
-app.post('/api/bl/:id/inttra', wrap(async (req, res) => {
-  if (!process.env.INTTRA_API_URL || !process.env.INTTRA_API_TOKEN) return res.status(501).json({ error: 'INTTRA API is not configured (set INTTRA_API_URL and INTTRA_API_TOKEN on the server)' });
-  const r = await fetch(process.env.INTTRA_API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.INTTRA_API_TOKEN }, body: JSON.stringify({ requestor: process.env.INTTRA_COMPANY_ID || null, reference: req.params.id, si: req.body?.si, containers: req.body?.containers }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) return res.status(502).json({ error: 'INTTRA returned ' + r.status, detail: j });
-  const ref = j.siId || j.reference || j.id || null;
-  await pool.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) SELECT mgl_ref, $2, $3, $4 FROM mgl.bl_file WHERE id=$1', [req.params.id, 'SI_INTTRA_SUBMITTED', JSON.stringify({ reference: ref }), req.user]);
-  res.json({ ok: true, reference: ref });
 }));
 
 /* =====================================================================
@@ -921,7 +757,7 @@ app.put('/api/invoice-customers', wrap(async (req, res) => {
   res.json({ ok: true, emails: emails.length });
 }));
 app.post('/api/invoices/:id/email', wrap(async (req, res) => {
-  if (!mailer) return res.status(501).json({ error: 'Email server (SMTP_*) is not configured on the API' });
+  if (!(await EMAIL.configured())) return res.status(501).json({ error: 'The email server is not set up yet — Management: API & Integrations → Email' });
   const { to = [], cc = [], bcc = [], subject, text, kind, attachments = [] } = req.body || {}, all = [...to, ...cc, ...bcc];
   if (!to.length || all.length > 15 || all.some(e => !EMAIL_RE.test(e))) return res.status(400).json({ error: 'Check the To / Cc / Bcc addresses (max 12 email IDs + accounts copy)' });
   const OK = { pdf: ['%PDF-', 'application/pdf'], docx: ['PK', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], xlsx: ['PK', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], png: ['\x89PNG', 'image/png'], jpg: ['\xff\xd8', 'image/jpeg'], jpeg: ['\xff\xd8', 'image/jpeg'] };
@@ -930,66 +766,17 @@ app.post('/api/invoices/:id/email', wrap(async (req, res) => {
     if (!OK[ext] || buf.subarray(0, OK[ext][0].length).toString('latin1') !== OK[ext][0]) return res.status(400).json({ error: `Attachment ${a.filename} must be a valid PDF, Word, Excel, PNG or JPG file` });
     att.push({ filename: String(a.filename).replace(/[\\/:*?"<>|]/g, '_').slice(0, 120), content: buf, contentType: OK[ext][1] }); }
   if (!att.length || total > 20e6) return res.status(400).json({ error: 'Attach 1–6 files, max 20 MB in total' });
-  const info = await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, cc: cc.length ? cc : undefined, bcc: [...bcc, ...(process.env.SMTP_BCC ? [process.env.SMTP_BCC] : [])].join(', ') || undefined, subject: String(subject || 'Invoice').slice(0, 300), text: String(text || ''), attachments: att });
+  const info = await EMAIL.send({ to, cc: cc.length ? cc : undefined, bcc: [...bcc, ...[await EMAIL.archiveBcc()].filter(Boolean)].join(', ') || undefined, subject: String(subject || 'Invoice').slice(0, 300), text: String(text || ''), attachments: att });
   const r = await pool.query('SELECT mgl_ref, inv_no FROM mgl.invoice WHERE id=$1', [req.params.id]);
   await pool.query('INSERT INTO mgl.audit_log (mgl_ref, action, detail, actor) VALUES ($1,$2,$3,$4)', [r.rows[0]?.mgl_ref || null, kind === 'reminder' ? 'INVOICE_REMINDER_SENT' : 'INVOICE_EMAIL_SENT', JSON.stringify({ inv_no: r.rows[0]?.inv_no, to, cc, bcc: bcc.length, subject, files: att.map(a => a.filename), messageId: info.messageId }), req.user]);
   if (r.rowCount) await pool.query('INSERT INTO mgl.invoice_event (invoice_id, status, note, actor) VALUES ($1,$2,$3,$4)', [req.params.id, kind === 'reminder' ? 'Reminder' : 'Emailed', `To ${[...to, ...cc].join(', ')}`, req.user]);
   res.json({ ok: true, messageId: info.messageId });
 }));
 
-app.post('/api/ai', wrap(async (req, res) => {
-  const { task, payload = {} } = req.body || {};
-  if (task === 'ping') return res.json({ ok: true, configured: !!process.env.ANTHROPIC_API_KEY });
-  if (!process.env.ANTHROPIC_API_KEY) return res.status(501).json({ error: 'AI is not configured on the server (ANTHROPIC_API_KEY)' });
-  let prompt;
-  if (task === 'extract_inquiry') prompt = `Extract shipment details from this client inquiry. Reply with ONLY a JSON object using any of these keys: ${JSON.stringify(payload.fields)}. ` +
-    `"quote.mode" must be one of ${JSON.stringify(payload.modes)}. "quote.equipment" is an array of {"qty":number,"type":string} using these type names: ${JSON.stringify(payload.equipmentTypes)}. "quote.dir" is "Export" (leaving the USA) or "Import" (arriving into the USA) — ignore it for TRUCK. TRUCK = US domestic trucking (FTL, LTL, drayage, flatbed); for TRUCK put pick-up in "quote.pol", delivery in "quote.pod", distance in "quote.miles" and "quote.scope" as FTL / LTL / Drayage / Flatbed / Expedited. Weights in kg, volume in CBM, dates YYYY-MM-DD. Omit anything not stated.\n\nINQUIRY:\n${payload.text}`;
-  else if (task === 'draft_quote_email') prompt = `Write a professional cover email to the client for this freight quotation. Keep every number exactly as given. Plain text, no markdown.\n\nQUOTATION JSON:\n${JSON.stringify({ quote: payload.quote?.quote, client: payload.quote?.client, totals: payload.totals, company: payload.company })}\n\nA starting draft:\n${payload.defaultDraft}`;
-  else if (task === 'extract_booking') prompt = `Extract booking details from these shipper instructions. Reply with ONLY a JSON object using any of these keys: ${JSON.stringify(payload.fields)}. ` +
-    `"mode" one of ${JSON.stringify(payload.modes)}; "containers" = [{"qty":"2","type":"40' High Cube (40HC)"}] using standard type names like "20' Dry (20GP)", "40' Reefer HC (40RH)" (add "temp" for reefers); "cargo" = [{"desc","hs","gross","wunit":"KG","vol","vunit":"CBM","haz":bool,"un","imo"}]; ` +
-    `"carriers" = array of ids from ${JSON.stringify(payload.carriers)}; dates YYYY-MM-DD; shipper/consignee as multi-line text. Omit anything not stated.\n\nINSTRUCTIONS:\n${payload.text}`;
-  else if (task === 'draft_booking_email') prompt = `Improve this booking request email to a shipping line / airline. Keep every fact, number, date, reference and the IATA number exactly. Clear, professional, plain text.\n\nDRAFT:\n${payload.draft}`;
-  else if (task === 'booking_insights') prompt = `Write a concise management summary (6-10 bullet points, plain text) of this booking performance data for Miami Global Lines. Cover confirmations, carrier reliability and reply times, waiting requests that need chasing, lanes, and 2-3 concrete recommendations. Use only the data given.\n\nDATA:\n${JSON.stringify(payload)}`;
-  else if (task === 'ask_bookings') prompt = `Answer the question using only this booking data. If the data cannot answer it, say what is missing.\n\nQUESTION: ${payload.question}\n\nDATA:\n${JSON.stringify({ ...payload, question: undefined })}`;
-  else if (task === 'ask_booking') prompt = `Question from the booking desk: ${payload.question}\n\nBooking JSON:\n${JSON.stringify({ booking: payload.booking, requests: payload.requests, checks: payload.checks })}`;
-  else if (task === 'crm_map_columns') prompt = `Map spreadsheet columns to CRM fields for a freight forwarder. Reply with ONLY a JSON object {"mapping": {"<column header>": "<field key or empty string>"}} covering every header. Use each field key at most once.\n\nFIELDS:\n${JSON.stringify(payload.fields)}\n\nHEADERS:\n${JSON.stringify(payload.headers)}\n\nSAMPLE ROWS:\n${JSON.stringify(payload.samples)}`;
-  else if (task === 'crm_extract_contact') prompt = `Extract contact details from this email signature / business card. Reply with ONLY JSON {"fields": {"company","name","title","email","phone","mobile","website","address","country"}} (omit unknown keys).\n\n${payload.text}`;
-  else if (task === 'crm_search') prompt = `From this list of companies in a freight forwarder's CRM, pick the best matches for the request "${payload.query}". Consider company types, location, lanes, modes, compliance (comp) and rating; exclude blacklisted. Reply with ONLY JSON {"ids": [best first, max 20], "text": "one-line reason"}.\n\nCOMPANIES:\n${JSON.stringify(payload.orgs)}`;
-  else if (task === 'crm_summary') prompt = `Summarise this CRM company record for a freight forwarding team in 4-6 short lines: who they are, relationship status, compliance gaps, recent activity, and the single next best action.\n\n${JSON.stringify(payload)}`;
-  else if (task === 'crm_draft_email') prompt = `Improve this email from Miami Global Lines to a logistics partner/customer. Keep all facts and requests; professional, concise, plain text.\n\nSUBJECT: ${payload.subject}\n\n${payload.draft}`;
-  else if (task === 'crm_insights') prompt = `Write a concise management summary (6-10 bullets, plain text) of this freight forwarder's CRM: vendor coverage by type and country, compliance risks (expired/expiring insurance, missing licences), data quality, follow-ups and 3 concrete recommendations. Use only the data given.\n\n${JSON.stringify(payload)}`;
-  else if (task === 'crm_ask') prompt = `Answer the question using only this CRM data. If the data cannot answer it, say what is missing.\n\nQUESTION: ${payload.question}\n\nDATA:\n${JSON.stringify({ ...payload, question: undefined })}`;
-  else if (task === 'dr_extract') prompt = `Extract dock receipt details from this carrier booking confirmation / shipper instruction. Reply with ONLY a JSON object {"fields": {...}, "rows": [...]}. "fields" may use any of these keys: ${JSON.stringify(payload.fields)}. ` +
-    `Dates as YYYY-MM-DD, date+time as YYYY-MM-DDTHH:MM (24h), times as HH:MM; parties as multi-line text (name, address). "rows" = one object per ${payload.kind === 'container' ? 'container' : 'vehicle'} using keys ${JSON.stringify(payload.rowKeys)}. Omit anything not stated; never invent VINs, container or seal numbers.\n\nTEXT:\n${payload.text}`;
-  else if (task === 'dr_review') prompt = `You are a senior US export documentation supervisor. Review this ${payload.kind} dock receipt for Miami Global Lines before it is issued. List concrete problems only (missing or inconsistent data, cut-off order, CBP title 72-hour rule for vehicles, VIN/container check digits, VGM, hazardous/EV, ITN/AES, weights) as short bullets, most important first, then one line "Ready to issue: yes/no". Plain text.\n\nRECEIPT JSON:\n${JSON.stringify(payload.receipt)}\n\nBUILT-IN CHECKS ALREADY FOUND:\n${JSON.stringify(payload.checks)}`;
-  else if (task === 'dr_ask') prompt = `Answer the question using only this dock receipt data. If the data cannot answer it, say what is missing.\n\nQUESTION: ${payload.question}\n\nDATA:\n${JSON.stringify({ ...payload, question: undefined })}`;
-  else if (task === 'dr_insights') prompt = `Write a concise management summary (6-10 bullets, plain text) of these dock receipts for Miami Global Lines' documentation desk: workload by status and type, cut-offs at risk in the next 72 hours, receipts with open compliance issues, warehouse/terminal throughput, carriers and terminals, and 3 concrete recommendations. Use only the data given.\n\n${JSON.stringify(payload)}`;
-  else if (task === 'mis_insights') prompt = `You are the head of operations and finance at a US freight forwarder (Miami Global Lines). Write a management commentary for the period ${payload.period} in plain text: 1) headline (one sentence), 2) 5-8 bullets on sales (quoted vs won revenue, GP, margin, win rate vs previous period and target), operations (bookings, carrier performance, dock receipts, cut-off risk) and customers/vendors (concentration, dormant accounts, compliance), 3) three specific actions with owners where the data shows them. Only use the numbers given; quote them exactly.\n\nDATA:\n${JSON.stringify(payload.data)}`;
-  else if (task === 'mis_ask') prompt = `Answer the manager's question using only this freight-forwarding management data (quotations, bookings, dock receipts, CRM). Be precise, show the figures you used, say if the data cannot answer it.\n\nQUESTION: ${payload.question}\n\nDATA:\n${JSON.stringify(payload.data)}`;
-  else if (task === 'mis_build_report') prompt = `Turn this request into a report specification for a freight forwarder's report builder. Reply with ONLY JSON: {"name": string, "dataset": one of ${JSON.stringify(Object.keys(payload.datasets || {}))}, "groupBy": [up to 2 dimension keys of that dataset], "measures": [{"agg": "count|sum|avg|min|max", "field": numeric field key or ""}], "filters": [{"field": key, "op": "eq|ne|contains|gt|lt|in", "value": string}], "period": "all|this_month|last_month|qtd|ytd|last_90|last_12m", "sort": "desc|asc", "limit": number, "chart": "bar|hbar|line|donut|table|kpi"}. Use only keys listed.\n\nDATASETS:\n${JSON.stringify(payload.datasets)}\n\nREQUEST: ${payload.text}`;
-  else if (task === 'bl_extract') prompt = `Extract bill of lading data from these shipping documents (shipper's instructions, invoice, packing list, carrier confirmation). Reply with ONLY JSON {"fields": {...}, "ctr": [...]}. "fields" may use these keys: ${JSON.stringify(payload.fields)}. Party blocks (shipper, consignee, notify, delivery_agent) as multi-line UPPERCASE name + address. "ctr" = one object per container with keys ${JSON.stringify(payload.ctrKeys)} (kg/cbm numbers only). Omit anything not stated; never invent container, seal or ITN numbers.\n\nTEXT:\n${payload.text}`;
-  else if (task === 'bl_review') prompt = `You are a senior ocean export documentation manager at a US NVOCC (Miami Global Lines). Review this house bill of lading file before the SI goes to the carrier and the HBL is issued. List concrete problems only (missing/inconsistent parties, description adequacy for customs at destination, HS code, ITN/AES, weights vs containers, VGM, seals, China USCI / ICS2 / destination rules, freight terms, box overflow) as short bullets, most important first, then "Ready: yes/no". Plain text.\n\nFILE:\n${JSON.stringify(payload)}`;
-  else if (task === 'bl_compare') prompt = `Compare the carrier's draft master bill of lading text with our shipping instructions. List every difference (parties, vessel/voyage, ports, container and seal numbers, packages, weights, volume, description, HS code, ITN, freight terms, clauses) as "field: ours vs carrier", then the corrections to request from the carrier. Plain text.\n\nOUR SI:\n${JSON.stringify(payload.si)}\n\nCARRIER DRAFT:\n${payload.draft}`;
-  else if (task === 'bl_describe') prompt = `Rewrite this cargo description for an ocean bill of lading: precise, customs-acceptable (no vague terms like "general cargo", "parts", "FAK"), UPPERCASE, max 6 short lines, keep quantities. Destination: ${payload.pod || 'n/a'}. HS code: ${payload.hs || 'n/a'}. Reply with the description only.\n\n${payload.description}`;
-  else if (task === 'bl_ask') prompt = `Answer the documentation team's question using only this bill of lading data. If the data cannot answer it, say what is missing.\n\nQUESTION: ${payload.question}\n\nDATA:\n${JSON.stringify({ ...payload, question: undefined })}`;
-  else if (task === 'ask') prompt = `Question from the pricing desk: ${payload.question}\n\nCurrent quotation JSON:\n${JSON.stringify({ quote: payload.quote?.quote, client: payload.quote?.client, totals: payload.totals, metrics: payload.metrics, checks: payload.checks })}`;
-  else if (task === 'inv_review') prompt = `You are the billing controller of a US freight forwarder (Miami Global Lines). Review this customer invoice before it is sent. List concrete problems only, most important first, as short bullets: charges quoted but not invoiced or invoiced but not quoted, amounts differing from the accepted quotation, sold below cost or thin margin, wrong currency/FX, missing booking / B/L / container references, terms and due date, duplicate billing, wrong customer or email IDs, and whether a lumpsum or breakup presentation hides anything the customer will dispute. End with one line "Ready to send: yes/no". Plain text. Never invent numbers.\n\nINVOICE:\n${JSON.stringify(payload.invoice)}\n\nTOTALS:\n${JSON.stringify(payload.totals)}\n\nACCEPTED QUOTATION:\n${JSON.stringify(payload.quote)}\n\nBUILT-IN CHECKS:\n${JSON.stringify(payload.checks)}`;
-  else if (task === 'inv_reminder') prompt = `Write a ${payload.tone === 'final' ? 'final-notice' : payload.tone === 'firm' ? 'firm' : 'friendly'} payment reminder email (plain text body only, no subject) from ${payload.company} accounts receivable${payload.sender ? ' signed by ' + payload.sender : ''}. Use the customer's payment history to set the tone (a good payer gets a lighter touch). Keep every number, date, invoice/booking/B/L/container reference and link exactly as given; mention the late-fee terms: "${payload.terms}". Ask for remittance details if already paid.\n\nINVOICE:\n${JSON.stringify(payload.invoice)}\n\nCUSTOMER HISTORY:\n${JSON.stringify(payload.history)}`;
-  else if (task === 'inv_ask') prompt = `Answer the accounts team's question using only this invoice / receivables data (today is ${payload.today}). Show the figures you used; say if the data cannot answer it.\n\nQUESTION: ${payload.question}\n\nDATA:\n${JSON.stringify({ invoices: payload.invoices, ready_to_invoice: payload.ready })}`;
-  else return res.status(400).json({ error: 'Unknown task' });
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST', headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: process.env.AI_MODEL || 'claude-sonnet-5-5', max_tokens: task === 'mis_insights' || task === 'mis_ask' ? 2500 : 1500, system: AI_SYS, messages: [{ role: 'user', content: prompt }] })
-  });
-  const j = await r.json();
-  if (!r.ok) return res.status(502).json({ error: j.error?.message || 'AI request failed' });
-  const text = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
-  if (task === 'crm_map_columns' || task === 'crm_search' || task === 'mis_build_report') { try { return res.json(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))); } catch (e) { return res.json({}); } }
-  if (task === 'bl_extract') { try { return res.json(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))); } catch (e) { return res.json({ fields: {}, ctr: [] }); } }
-  if (task === 'dr_extract') { try { return res.json(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))); } catch (e) { return res.json({ fields: {}, rows: [] }); } }
-  if (task === 'extract_inquiry' || task === 'extract_booking' || task === 'crm_extract_contact') { try { return res.json({ fields: JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) }); } catch (e) { return res.json({ fields: {} }); } }
-  res.json({ text });
-}));
+/* AI assistant (server/integrations/ai.js) */
+const AI = require('./integrations/ai')(app, { CFG, wrap });
+/* API & Integrations module: settings, tests, QuickBooks connection (server/integrations/admin.js) */
+require('./integrations/admin')(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, wrap, AUTH, hit: require('./auth').hit });
 
 /* start-up: (optional) migrate, check the security role, first admin, (optional) demo data — once per process */
 let READY = null;

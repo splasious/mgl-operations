@@ -62,7 +62,7 @@ view_carriers = f'''
 <div class="vh"><div><h1>Carrier connections</h1><p>Booking desk emails, sending channel and account details per shipping line / airline. Add your own carriers.</p></div><button class="btn" data-act="c-push">Save to server</button></div>
 <section class="card"><h2><span class="num">i</span>How carrier APIs plug in</h2>
 <div class="g g3" style="margin:0"><div class="note" style="margin:0"><b>Today:</b> email from your mail app, or straight from the MGL server (SMTP) with every send logged against the MGL Ref.</div>
-<div class="note" style="margin:0"><b>Carrier API (ready):</b> bookings are converted to the <b>DCSA Booking 2.0</b> standard — the format DCSA member lines (e.g. Maersk, MSC, CMA CGM, Hapag-Lloyd, ONE, Evergreen, HMM, Yang Ming, ZIM) are adopting. The server sends it once that carrier's API URL and key are set in its <code>.env</code>.</div>
+<div class="note" style="margin:0"><b>Carrier API (ready):</b> bookings are converted to the <b>DCSA Booking 2.0</b> standard — the format DCSA member lines (e.g. Maersk, MSC, CMA CGM, Hapag-Lloyd, ONE, Evergreen, HMM, Yang Ming, ZIM) are adopting. The server sends it once that carrier's API address and token are set in <b>API &amp; Integrations</b> (Management).</div>
 <div class="note" style="margin:0"><b>Planned:</b> INTTRA / e2open, IATA ONE Record and air marketplaces (cargo.one, WebCargo). Choose the channel now — sending falls back to email until the adapter is switched on.</div></div></section>
 <section class="card"><h2><span class="num">1</span>Carriers <span class="r"><select class="tin" id="cmode" style="width:170px"><option value="">All modes</option><option value="FCL">FCL</option><option value="OOG">OOG</option><option value="BB">Breakbulk</option><option value="RORO">RoRo</option><option value="AIR">Air</option><option value="TRUCK">Trucking</option></select></span></h2>
 <div class="tbar" style="margin:0 0 10px;gap:8px;flex-wrap:wrap"><p class="hint" id="c-pref-note" style="margin:0;flex:1;min-width:260px"></p><button class="btn" data-act="c-showall">Show all</button><button class="btn" data-act="c-hideall">Hide all</button><button class="btn" data-act="c-reset">Reset order</button></div>
@@ -75,22 +75,18 @@ view_carriers = f'''
 
 view_settings = f'''
 <section class="view" data-view="settings" hidden>
-<div class="vh"><div><h1>Settings &amp; API</h1><p>Company identity (IATA, FMC, SCAC), your contact details, PostgreSQL storage and AI.</p></div></div>
+<div class="vh"><div><h1>Settings</h1><p>Company identity (IATA, FMC, SCAC) and your contact details.</p></div></div>
 <section class="card"><h2><span class="num">1</span>Company identity shared with carriers</h2><div class="g g4">
 {S('Company name', 'company.name')}{S('MGL IATA agent code', 'company.iata', ph='e.g. 01-1 2345/6789', hint='Shared on booking requests (required by airlines)')}{S('CASS no. (air)', 'company.cass', ph='optional')}{S('FMC OTI licence no.', 'company.fmc', ph='optional')}
 {S('Forwarder SCAC', 'company.scac', ph='optional')}{S('Address', 'company.addr', cls='span2')}{S('Phone', 'company.phone')}{S('Email', 'company.email')}</div></section>
 <section class="card"><h2><span class="num">2</span>Your contact details (pre-filled on new bookings)</h2><div class="g g3">{S('Name', 'contact.name')}{S('Email', 'contact.email', typ='email')}{S('Phone', 'contact.phone')}</div>
 <div class="g g3" style="margin-top:12px">{S('Flag requests without reply after (hours)', 'pendingHours', typ='number', hint='Used by the register and AI insights')}</div></section>
-<section class="card"><h2><span class="num">3</span>Data storage — PostgreSQL</h2>
-<p class="note"><b>Browser only</b> keeps bookings in this browser. <b>PostgreSQL server</b> saves bookings, carrier replies and carrier connections to the company database (same server and MGL Ref numbering as the Freight Quotation module). Offline changes sync automatically.</p>
-<div class="g g4">{S('Storage', 'storage.mode', opts=[('local', 'Browser only'), ('api', 'PostgreSQL server')])}{S('API base URL', 'storage.url', cls='span2', ph='https://quotes.miamigloballines.com')}{S('API key', 'storage.key', typ='password')}{S('Your name (audit trail)', 'storage.user')}</div>
-<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn" data-act="st-test">Test connection</button><button class="btn" data-act="st-sync">Reload from server</button><button class="btn" data-act="st-upload">Upload this browser's bookings</button></div></section>
-<section class="card"><h2><span class="num">4</span>AI assistant</h2><p class="note">Built-in assistant works offline (reads instructions, suggests carriers from history, checks bookings, builds insights). With PostgreSQL storage on and <code>ANTHROPIC_API_KEY</code> set on the server, AI also writes summaries, improves emails and answers questions. The key never reaches the browser.</p>
-<div class="g g3">{S('Custom AI endpoint (optional)', 'ai.endpoint', cls='span2', ph='Blank = PostgreSQL API /api/ai')}{S('Auth header (optional)', 'ai.key')}</div><div style="margin-top:8px"><button class="btn" data-act="ai-test">Test AI</button></div></section>
+
+<section class="card"><h2><span class="num">🔌</span>Connections</h2><p class="note" style="margin:0">Email, QuickBooks, the AI assistant and carrier APIs are set up once for the whole company in <b>API &amp; Integrations</b> (Management — API administrators). Nothing to set here.</p></section>
 </section>'''
 
 nav = ''.join(f'<a href="#" data-nav="{k}">{I[k]}{t}</a>' for k, t in [('booking', 'Booking Request')]) + f'<div class="secnav">{secnav}<div class="prog"><span id="pct">0%</span> complete<div class="bar"><b id="pbar" style="width:0"></b></div></div></div>' + ''.join(f'<a href="#" data-nav="{k}">{I[k]}{t}</a>' for k, t in [('register', 'Register & insights'), ('carriers', 'Carrier connections')])
-nav2 = f'<a href="#" data-nav="settings">{I["settings"]}Settings &amp; API</a>'
+nav2 = f'<a href="#" data-nav="settings">{I["settings"]}Settings</a>'
 
 aside = '''<aside class="aside">
 <div class="sum"><div class="sum-h"><small id="sum-mode">Booking</small><div class="route"><span id="s-from">Origin</span><em>→</em><span id="s-to">Destination</span></div></div>
