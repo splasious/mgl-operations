@@ -40,17 +40,31 @@ const SECTIONS = {
     { k: 'inttra.token', env: 'INTTRA_API_TOKEN', label: 'API token', secret: true },
     { k: 'inttra.company_id', env: 'INTTRA_COMPANY_ID', label: 'INTTRA company ID' }] }
 };
-/* carrier booking APIs (DCSA Booking 2.0): one address + token per carrier id, e.g. carrier.maersk.url */
+/* carrier APIs, per carrier id (e.g. carrier.maersk.url):
+   - booking (DCSA Booking 2.0): one address + token
+   - track & trace (DCSA Track & Trace events), used by Shipment Tracking: an events address and the key the carrier gave MGL,
+     sent the way that carrier wants it — Authorization: Bearer, a named header (Maersk Consumer-Key, CMA CGM KeyId,
+     Hapag-Lloyd X-IBM-Client-Id + X-IBM-Client-Secret …) or an OAuth 2.0 client-credentials token */
 const carrierKey = id => String(id || '').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 40);
+const TRACK_AUTH = [opt('bearer', 'Authorization: Bearer <key>'), opt('header', 'Key in its own header (e.g. Consumer-Key, KeyId)'), opt('oauth', 'OAuth 2.0 client credentials (token address + client ID + secret)'), opt('none', 'No key needed')];
 const carrierFields = id => { const c = carrierKey(id), E = c.toUpperCase(); return [
   { k: `carrier.${c}.url`, env: `CARRIER_API_${E}_URL`, label: 'Booking API address (DCSA Booking 2.0)', url: true, ph: 'https://…/v2/bookings' },
-  { k: `carrier.${c}.token`, env: `CARRIER_API_${E}_TOKEN`, label: 'API token', secret: true }]; };
+  { k: `carrier.${c}.token`, env: `CARRIER_API_${E}_TOKEN`, label: 'API token', secret: true },
+  { k: `carrier.${c}.track_url`, env: `CARRIER_TRACK_${E}_URL`, label: 'Track & Trace events address (DCSA)', url: true, ph: 'https://…/v2/events' },
+  { k: `carrier.${c}.track_auth`, env: `CARRIER_TRACK_${E}_AUTH`, label: 'How the key is sent', def: 'bearer', options: TRACK_AUTH },
+  { k: `carrier.${c}.track_header`, env: `CARRIER_TRACK_${E}_HEADER`, label: 'Header name for the key', ph: 'Consumer-Key', hname: true },
+  { k: `carrier.${c}.track_key`, env: `CARRIER_TRACK_${E}_KEY`, label: 'Key / token / client secret', secret: true },
+  { k: `carrier.${c}.track_header2`, env: `CARRIER_TRACK_${E}_HEADER2`, label: 'Second header name (optional)', ph: 'X-IBM-Client-Secret', hname: true },
+  { k: `carrier.${c}.track_key2`, env: `CARRIER_TRACK_${E}_KEY2`, label: 'Second header value', secret: true },
+  { k: `carrier.${c}.track_token_url`, env: `CARRIER_TRACK_${E}_TOKEN_URL`, label: 'OAuth token address', url: true, ph: 'https://…/oauth2/token' },
+  { k: `carrier.${c}.track_client_id`, env: `CARRIER_TRACK_${E}_CLIENT_ID`, label: 'OAuth client ID' }]; };
+const CARRIER_KEY_RE = /^carrier\.([a-z0-9_]{1,40})\.(url|token|track_url|track_auth|track_header|track_key|track_header2|track_key2|track_token_url|track_client_id)$/;
 /* stored by the server itself (not typed in the module) */
 const INTERNAL = { 'qbo.refresh_token': { secret: true } };
 
 function fieldDef(key) {
   for (const s of Object.values(SECTIONS)) { const f = s.fields.find(x => x.k === key); if (f) return f; }
-  const m = /^carrier\.([a-z0-9_]{1,40})\.(url|token)$/.exec(key); if (m) return carrierFields(m[1]).find(f => f.k === key);
+  const m = CARRIER_KEY_RE.exec(key); if (m) return carrierFields(m[1]).find(f => f.k === key);
   return INTERNAL[key] ? { k: key, ...INTERNAL[key] } : null;
 }
 
@@ -90,6 +104,7 @@ function clean(f, raw) {
   if (f.email && !EMAIL_RE.test(v)) throw bad(`${f.label} must be one email address`);
   if (f.type === 'number' && !/^\d{1,5}$/.test(v)) throw bad(`${f.label} must be a number`);
   if (f.host && !/^[A-Za-z0-9.-]{1,253}$/.test(v)) throw bad(`${f.label} must be a host name, e.g. smtp.office365.com`);
+  if (f.hname && (!/^[A-Za-z][A-Za-z0-9-]{0,59}$/.test(v) || /^(host|cookie|content-length|content-type|accept|connection|transfer-encoding)$/i.test(v))) throw bad(`${f.label} must be a header name such as Consumer-Key`);
   if (f.options && !f.options.some(o => o[0] === v)) throw bad(`Choose a value for ${f.label}`);
   return v;
 }
@@ -150,8 +165,8 @@ module.exports = function config(pool) {
   async function statuses() { return Object.fromEntries((await pool.sys('SELECT section, ok, message, at FROM mgl.integration_status')).rows.map(r => [r.section, r])); }
   /* carriers that have an API set up (in the module or the .env) */
   async function carrierIds() {
-    const ids = new Set(Object.keys(await load()).map(k => /^carrier\.([a-z0-9_]+)\.(url|token)$/.exec(k)?.[1]).filter(Boolean));
-    for (const e of Object.keys(process.env)) { const m = /^CARRIER_API_([A-Z0-9_]+)_(URL|TOKEN)$/.exec(e); if (m) ids.add(m[1].toLowerCase()); }
+    const ids = new Set(Object.keys(await load()).map(k => CARRIER_KEY_RE.exec(k)?.[1]).filter(Boolean));
+    for (const e of Object.keys(process.env)) { const m = /^CARRIER_(?:API|TRACK)_([A-Z0-9_]+?)_(URL|TOKEN|AUTH|HEADER2?|KEY2?|TOKEN_URL|CLIENT_ID)$/.exec(e); if (m) ids.add(m[1].toLowerCase()); }
     return [...ids].sort();
   }
   /* validate without saving (so a form is saved completely or not at all) */

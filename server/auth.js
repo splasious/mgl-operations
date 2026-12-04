@@ -124,7 +124,7 @@ function setup(app, pool, { email, cfg, publicDir }) {
   const meJson = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_label: ROLE_LABEL[u.role], team_id: u.team_id, team: u.team || null, title: u.title || '', must_change: !!u.must_change, mfa: !!u.mfa, mfa_required: mfaRequired(u), mfa_paused: MFA_OFF, api_admin: u.role === 'management' && !!u.api_admin });
 
   /* ---- guard for everything else under /api ---- */
-  const OPEN = new Set(['/auth/login', '/auth/mfa', '/auth/logout', '/auth/forgot', '/auth/reset', '/qbo/callback']);
+  const OPEN = new Set(['/auth/login', '/auth/mfa', '/auth/logout', '/auth/forgot', '/auth/reset', '/qbo/callback', '/tracking/cron']);   // cron: CRON_SECRET or a global limit, counts only
   const GUARDS = [   // company-level actions
     ['PUT', /^\/settings$/, ['management'], 'Only Management can change company-wide settings'],
     ['PUT', /^\/mis\/targets$/, ['management'], 'Only Management can set targets'],
@@ -500,7 +500,7 @@ function setup(app, pool, { email, cfg, publicDir }) {
   app.get('/api/admin/logins', async (req, res) => { const r = await pool.sys('SELECT l.at, l.email, l.ok, l.reason, l.ip, u.name FROM mgl.login_log l LEFT JOIN mgl.app_user u ON u.id = l.user_id ORDER BY l.at DESC LIMIT 300'); res.json({ items: r.rows }); });
 
   /* ---- pages: every module needs a signed-in user; the user is handed to the page ---- */
-  const PAGES = { '/integrations.html': 'integrations.html', '/rates.html': 'rates.html', '/': 'portal.html', '/portal.html': 'portal.html', '/quotation.html': 'quotation.html', '/booking.html': 'booking.html', '/crm.html': 'crm.html', '/doc-receipt.html': 'doc-receipt.html', '/documentation.html': 'documentation.html', '/invoice.html': 'invoice.html', '/dashboard.html': 'dashboard.html' };
+  const PAGES = { '/integrations.html': 'integrations.html', '/rates.html': 'rates.html', '/tracking.html': 'tracking.html', '/': 'portal.html', '/portal.html': 'portal.html', '/quotation.html': 'quotation.html', '/booking.html': 'booking.html', '/crm.html': 'crm.html', '/doc-receipt.html': 'doc-receipt.html', '/documentation.html': 'documentation.html', '/invoice.html': 'invoice.html', '/dashboard.html': 'dashboard.html' };
   const cache = {};
   /* pages are cached split at every real <script> tag, so each response can stamp its own CSP nonce on them */
   const page = f => { const p = path.join(publicDir, f), m = fs.statSync(p).mtimeMs; if (!cache[f] || cache[f].m !== m) cache[f] = { m, parts: scriptSplit(fs.readFileSync(p, 'utf8')) }; return cache[f].parts; };

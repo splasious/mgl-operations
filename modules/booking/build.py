@@ -134,11 +134,15 @@ pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:14px;font:12
 @media(max-width:900px){.logo .modtag{display:none}.brandlogo{height:32px}}
 .card h2 .spark{background:#EDE9FE;color:#7C3AED}
 .f-label{font-size:12.5px;font-weight:600}
+.trkchip{display:flex;flex-direction:column;justify-content:center;gap:1px;border:1px solid var(--border);border-radius:10px;padding:5px 11px;text-decoration:none;color:var(--text);background:#fff;line-height:1.2;max-width:260px}
+.trkchip small{font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700}.trkchip b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trkchip:hover{border-color:var(--accent)}
+.trkchip.warn{border-color:#FEC84B;background:#FFFCF5}.trkchip.bad{border-color:#FDA29B;background:#FFFBFA}@media(max-width:860px){.trkchip{display:none}}
 .nav,.aside{top:84px}.aside{overflow-x:hidden}.ai-acts .btn{white-space:normal;text-align:left;line-height:1.25}.kpis{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}.rp.sm{min-width:0}.aside{max-height:calc(100vh - 100px)}.card{scroll-margin-top:96px}
 '''
 
 body = f'''<div class="sticky"><header class="top"><a class="logo" href="#" data-nav="booking" aria-label="Miami Global Lines — Booking"><img class="brandlogo" src="data:image/png;base64,{LOGO}" alt="MGL — Miami Global Lines"><span class="modtag">Booking<br>Module</span></a>
 <div class="refchip"><div><small>MGL Ref</small><strong id="refv">—</strong></div><button data-act="copyref" title="Copy MGL Ref">Copy</button></div>
+<a class="trkchip" id="trk" href="/tracking.html" hidden></a>
 <div class="search"><input id="openref" list="reflist" placeholder="Open booking — MGL Ref, shipper or port…" aria-label="Open booking"></div>
 <span class="sp"></span><span class="saved" id="saved"></span><button class="btn btn-p" data-act="new">＋ New booking</button></header></div>
 <div class="layout"><nav class="nav"><div class="grp">Booking module</div>{nav}<div class="grp">Admin</div>{nav2}</nav>

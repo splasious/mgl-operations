@@ -155,11 +155,12 @@ Email (SMTP), QuickBooks Online, the AI assistant, INTTRA and carrier booking AP
   **Back up `MGL_SECRET_KEY` separately from the database.** If it is lost or changed, keys saved in the module can no longer be read and must be entered again (the module marks them "Cannot be read").
 - **Write-only:** the module never shows a saved key again, only its last 4 characters.
 - **Saving** needs the person's password. Every change is written to `mgl.audit_log` (field names only, never values) and emailed to all API administrators.
-- **Module first, `.env` second:** a value saved in the module wins. A value not saved there comes from the `.env` (`SMTP_*`, `QBO_*`, `ANTHROPIC_API_KEY`, `AI_MODEL`, `INTTRA_*`, `CARRIER_API_<ID>_URL / _TOKEN`), so the developer can keep managing a value in the server file. Each field shows which one is in use. Changes in the module apply within 30 seconds on every server instance, without a restart.
+- **Module first, `.env` second:** a value saved in the module wins. A value not saved there comes from the `.env` (`SMTP_*`, `QBO_*`, `ANTHROPIC_API_KEY`, `AI_MODEL`, `INTTRA_*`, `CARRIER_API_<ID>_URL / _TOKEN`, `CARRIER_TRACK_<ID>_*`), so the developer can keep managing a value in the server file. Each field shows which one is in use. Changes in the module apply within 30 seconds on every server instance, without a restart.
 - **Test buttons** send a test email to yourself, check the QuickBooks company, make a tiny AI call, or check that a carrier / INTTRA address answers. The last result of each test and of real use is shown on the overview.
 - **QuickBooks item mapping** (charge code → QuickBooks item), the default item and how invoice lines are posted are kept here once. Quotation (estimates) and Invoice both use it. The mapping saved earlier in Quotation's company settings was carried over (sql/014).
 - **Addresses** for carrier APIs and INTTRA must start with `https://`.
 - Code: `server/integrations/` — `config.js` (store + encryption), `email.js`, `quickbooks.js`, `ai.js`, `carriers.js` (carrier APIs + INTTRA), `admin.js` (the module's routes).
+- **Carrier Track & Trace** (per carrier, under Carriers → Edit) feeds Shipment Tracking (section 16): the carrier's DCSA events address and how its key is sent. *Check tracking* asks the address for a made-up booking no. and reports whether it answers.
 
 | Route | Purpose |
 |---|---|
@@ -452,6 +453,62 @@ Run `pg_dump -Fc mgl > mgl_$(date +%F).dump` nightly. The page's **Backup (.json
 | POST | `/api/rates/aliases` | `{items:[{alias, unlocode}]}` remember port names |
 
 The AI assistant (section 7) is only needed for PDFs, photos and the *Match with AI* button. Excel and CSV import, typed spot rates and search work without it.
+
+## 16. Shipment Tracking
+
+`/tracking.html` (tile on the Portal, after Documentation) follows every confirmed sea booking from the empty container leaving the depot until it is back at the line's yard:
+
+**Empty picked up → Gated in → Loaded → Departed → Arrived → Discharged → Picked up (full) → Delivered → Empty returned to line**
+
+LCL, break-bulk and RoRo use *Received at CFS / terminal → Loaded → Departed → Arrived → Discharged → Delivered* (no empty container moves). Steps are counted per container: "Picked up · 1 of 3" means one of three containers has left the port. A shipment is **completed** when every container has reached the last step, or 45 days after arrival with no news.
+
+**What gets tracked.** Every booking that is *Confirmed* or *Rolled*, sea mode (FCL, LCL, OOG, break-bulk, RoRo), with an ETD in the last 60 days or none, is tracked automatically. If the booking is cancelled or declined, tracking stops (and starts again if it is confirmed again). *Track a shipment* starts tracking for a job booked outside the Booking module (an import, a co-loader's shipment). Everyone sees the shipments of the jobs they see (same row-level rule as the job).
+
+**Where the updates come from** — each update shows its source; when two sources report the same step, the carrier wins over staff, staff over Dock Receipt, Dock Receipt over Booking.
+
+| Source | What it gives |
+|---|---|
+| Booking | Planned ETD / ETA and vessel / voyage (every change is kept, so the ETA history shows each move) |
+| Dock Receipt | *Received at warehouse*, and *Gated in* per container when the receipt is *Delivered to terminal* |
+| Staff | *Add update*: any step, actual or estimated, for some or all containers, with port (UN/LOCODE), terminal, vessel, note. An actual date cannot be in the future; container numbers are checked (ISO 6346 check digit). Only the person who added it, a Team Director or Management can delete it |
+| Carrier Track & Trace API (DCSA) | All container and vessel events. Asked with the carrier booking no., then the MBL, then up to 6 container numbers; every 4 hours (2 h after a failure). A change of the planned vessel before loading is recorded as **Rolled**. When every container of a dock receipt is gated in, the receipt is set to *Delivered to terminal* automatically |
+
+**Needs attention** lists only what someone has to act on: rolled, port cut-off within 24 h and not gated in, ETA moved later, departure or arrival not confirmed a day after the date, B/L not released 2 days after departure, containers discharged 5+ days and not picked up (demurrage), empties not returned 7+ days after pick-up (detention), carrier check failing. *Handled* hides an item; a new date makes a new item.
+
+**Customer emails** are **off until turned on** — per customer (*Customer emails*, used for all their shipments) or per shipment. Recipients are typed by staff (the CRM address is only offered as a suggestion). Default updates: departed, arrived, ETA moved 1+ day, rolled; any step can be added, including *Empty returned*. One email per update, only for fresh news (no email for events older than 72 h), sent 30 min after a vessel move / 2 h after a container move so corrections settle, never between 22:00 and 06:00 New York time. Sent through the mailbox in API & Integrations → Email; the reply-to is the booking's creator or the sales person. Every email is logged on the shipment.
+
+**When the checks run.** On Vercel's Hobby plan a cron job may run once a day: `vercel.json` calls `GET /api/tracking/cron` at 11:17 UTC. In between, the Tracking page and the Portal start a round (at most every 15 minutes per person) while someone has them open. On Pro, the schedule can be made hourly. Set **`CRON_SECRET`** in Vercel (any long random string): Vercel then sends it with the cron call and the route refuses calls without it. Without `CRON_SECRET` the route still works but at most 3 times per 30 minutes.
+
+**Connecting a carrier** (API & Integrations → Carriers → Edit → Track & Trace, or in the server file):
+
+| Variable | Meaning |
+|---|---|
+| `CARRIER_TRACK_<ID>_URL` | The carrier's DCSA Track & Trace events address, e.g. `https://…/v2/events` (https only) |
+| `CARRIER_TRACK_<ID>_AUTH` | `bearer` (default: `Authorization: Bearer <key>`), `header` (key in its own header), `oauth` (client credentials), `none` |
+| `CARRIER_TRACK_<ID>_KEY` | The key (bearer / header) or the OAuth client secret |
+| `CARRIER_TRACK_<ID>_HEADER` | Header name for `header`, e.g. `Consumer-Key` |
+| `CARRIER_TRACK_<ID>_HEADER2` / `_KEY2` | A second header some carriers need (e.g. Hapag-Lloyd `X-IBM-Client-Id` + `X-IBM-Client-Secret`) |
+| `CARRIER_TRACK_<ID>_TOKEN_URL` / `_CLIENT_ID` | OAuth token address and client ID |
+
+`<ID>` is the carrier's id from Booking in capitals (`MAERSK`, `MSC`, `CMA`, `HAPAG`, `ONE`, `EVERGREEN`, `COSCO`, `HMM`, `YANGMING`, `ZIM` …). Each carrier issues its own key through its developer portal; a paid aggregator can be added the same way if it speaks DCSA. Without any carrier key, tracking still works from Booking, Dock Receipt and staff updates.
+
+**Links.** The shipment page links to the quotation (`/quotation.html#open=REF`), booking (`/booking.html#open=REF`), dock receipts, B/Ls and invoices (`…#find=REF`). Booking shows a tracking chip next to the MGL Ref.
+
+**Tables** (`sql/016_mgl_tracking.sql`): `mgl.track_shipment` (status, carrier / booking / MBL / port codes typed here, email settings, handled items, last / next carrier check), `mgl.track_container` (containers typed here or reported by the carrier; those on dock receipts and B/Ls are read from there), `mgl.track_event` (one row per update: step, actual / estimated / planned, local time, place, vessel, source, the source's id so an update is stored once), `mgl.track_email` (one row per email per update), `mgl.track_customer` (each customer's email defaults). Code: `server/tracking.js`, page `modules/tracking/`.
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/tracking` | `?status=active\|completed\|stopped\|all` — shipments with steps, ETD / ETA, attention items |
+| POST | `/api/tracking` | Track a job by hand `{mgl_ref, carrier_id, booking_no, mbl_no, containers}` |
+| GET / PUT | `/api/tracking/:ref` | One shipment (`?brief=1` for the short form) / save details, email settings, status |
+| POST | `/api/tracking/:ref/events` · DELETE `/api/tracking/:ref/events/:id` | Add / delete a staff update |
+| POST | `/api/tracking/:ref/containers` · DELETE `…/containers/:no` | Add / remove a container typed here |
+| POST | `/api/tracking/:ref/check` | Ask the carrier now |
+| POST | `/api/tracking/:ref/handled` | `{key, on}` mark an attention item handled (or not) |
+| GET | `/api/tracking/:ref/email-preview` | `?kind=DEPARTED` — what the customer would receive |
+| GET / PUT | `/api/tracking/customers` · `/api/tracking/customers/:id` | Customers' email defaults |
+| POST | `/api/tracking/refresh` | A round of carrier checks and emails (the page and Portal call it) |
+| GET | `/api/tracking/cron` | The scheduled round (Vercel cron; `Authorization: Bearer CRON_SECRET`) |
 
 ## Trucking (USA) and Import
 

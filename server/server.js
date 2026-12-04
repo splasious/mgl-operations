@@ -775,8 +775,10 @@ app.post('/api/invoices/:id/email', wrap(async (req, res) => {
 
 /* AI assistant (server/integrations/ai.js) */
 const AI = require('./integrations/ai')(app, { CFG, wrap });
+/* Shipment Tracking: milestones from MGL records, staff and carrier track & trace APIs; customer emails (server/tracking.js) */
+const TRACK = require('./tracking')(app, { pool, wrap, tx, CFG, EMAIL, hit: require('./auth').hit });
 /* API & Integrations module: settings, tests, QuickBooks connection (server/integrations/admin.js) */
-require('./integrations/admin')(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, wrap, AUTH, hit: require('./auth').hit });
+require('./integrations/admin')(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, TRACK, wrap, AUTH, hit: require('./auth').hit });
 /* Rate Search & History: shared contract / spot rate library (server/rates.js) */
 require('./rates')(app, { pool, wrap, tx });
 

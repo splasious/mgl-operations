@@ -7,5 +7,6 @@
   "functions": {
     "api/index.js": { "includeFiles": "server/{public,sql}/**", "maxDuration": 60, "memory": 1024 }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
+  "crons": [{ "path": "/api/tracking/cron", "schedule": "17 11 * * *" }]
 }

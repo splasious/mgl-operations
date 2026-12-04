@@ -290,6 +290,7 @@ body.wide .aside{display:none}body.wide .layout{grid-template-columns:196px minm
 .help{font-size:13px;line-height:1.55;color:var(--text)}.help ol{margin:6px 0 0;padding-left:20px}.help li{margin:3px 0}.help code,.cp code{font-family:var(--mono);font-size:12px;background:var(--accent-soft);padding:1px 5px;border-radius:4px}
 .cp{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#F5F8FF;border:1px dashed #84ADFF;border-radius:8px;padding:10px 12px;margin:10px 0}
 .warnbox{border:1px solid #FEC84B;background:#FFFAEB;border-radius:10px;padding:14px 16px;font-size:13.5px;line-height:1.5}.errbox{border:1px solid #FECDCA;background:#FEF3F2;border-radius:10px;padding:16px;font-size:14px}
+.mh{margin:6px 0 -4px;font-size:13.5px;border-top:1px solid var(--border);padding-top:12px}.mh small{font-weight:400;margin-left:6px}[hidden]{display:none!important}
 table.rp{min-width:0;width:100%}.rp td,.rp th{vertical-align:middle}.rp input.tin{width:100%;text-align:left}.mono{font-family:var(--mono)}
 .dlg{width:min(620px,100%)}#toast{position:fixed}
 </style></head><body>
@@ -325,9 +326,12 @@ const HELP = {
     <li>Save, then press <b>Connect to QuickBooks</b> and sign in to the MGL QuickBooks company. The connection then renews itself.</li></ol>`,
   ai: `<p style="margin-top:0">Powers the ✦ AI buttons in every module (reading inquiries, drafting emails, reviews, insights). Create a key at <b>console.anthropic.com</b> → API keys, paste it below and press <b>Test</b>. The key never reaches anyone's browser.</p>`,
   inttra: `<p style="margin-top:0">Sends shipping instructions from Documentation straight to INTTRA (e2open). Enter the API address and token INTTRA gave MGL, and the INTTRA company ID.</p>`,
-  carriers: `<p style="margin-top:0">Lets Booking send a booking straight to a shipping line's API (DCSA Booking 2.0) instead of email. Add one row per carrier with the address and token the carrier gave MGL. Carriers without an API keep working by email.</p>`
+  carriers: `<p style="margin-top:0">One row per shipping line, with what the carrier gave MGL. Both parts are optional:</p>
+    <ol style="margin-bottom:0"><li><b>Booking API</b> (DCSA Booking 2.0) — Booking sends bookings straight to the carrier instead of email.</li>
+    <li><b>Track &amp; Trace</b> (DCSA Track &amp; Trace events) — Shipment Tracking asks the carrier for container moves (empty out, gate-in, loaded, departed, arrived, discharged, picked up, empty returned) every 4 hours. Each carrier sends its key its own way: Maersk <i>Consumer-Key</i> header, CMA CGM <i>KeyId</i> header, Hapag-Lloyd <i>X-IBM-Client-Id</i> + <i>X-IBM-Client-Secret</i>, others a Bearer token or OAuth — choose it under "How the key is sent".</li></ol>
+    <p style="margin-bottom:0">Carriers without an API keep working: bookings go by email and tracking uses MGL's own records and staff updates.</p>`
 };
-const TEST_LABEL = { email: 'Send test email', quickbooks: 'Test connection', ai: 'Test', inttra: 'Check address', carrier: 'Check address' };
+const TEST_LABEL = { email: 'Send test email', quickbooks: 'Test connection', ai: 'Test', inttra: 'Check address', carrier: 'Check address', 'carrier-track': 'Check tracking' };
 
 /* ---------- small renderers ---------- */
 const pillFor = st => !st ? '<span class="pill">Not tested yet</span>' : st.ok ? '<span class="pill ok">Working</span>' : '<span class="pill bad">Problem</span>';
@@ -358,7 +362,8 @@ const configured = s => s.fields.some(f => !f.secret ? f.source !== 'none' && f.
 /* ---------- views ---------- */
 function vOverview() {
   const items = [...D.sections.map(s => ({ nav: s.id, title: s.title, st: s.status, on: s.id === 'quickbooks' ? D.quickbooks.connected : configured(s), sub: s.id === 'quickbooks' ? (D.quickbooks.connected ? 'Connected to company ' + D.quickbooks.realm : 'Not connected') : configured(s) ? 'Set up' : 'Not set up' })),
-    ...D.carriers.map(c => ({ nav: 'carriers', title: 'Carrier API — ' + carrierName(c.id), st: c.status, on: true, sub: 'Booking API' }))];
+    ...D.carriers.flatMap(c => [CF(c, 'url').source !== 'none' ? { nav: 'carriers', title: 'Booking API — ' + carrierName(c.id), st: c.status, on: true, sub: 'Booking API' } : null,
+      CF(c, 'track_url').source !== 'none' ? { nav: 'carriers', title: 'Track & Trace — ' + carrierName(c.id), st: c.track_status, on: true, sub: 'Track & Trace' } : null].filter(Boolean))];
   return `<div class="vh"><div><h1>API &amp; Integrations</h1><p>Every outside connection in one place. Only API administrators can open this page; every change is logged and emailed to all of them.</p></div><button class="btn" data-act="reload">⟳ Refresh</button></div>
   ${D.can_encrypt ? '' : `<div class="warnbox"><b>Keys cannot be saved here yet.</b> The developer must add <code>MGL_SECRET_KEY</code> (32+ random characters, e.g. from <code>openssl rand -hex 32</code>) to the server's <code>.env</code> once and restart. Until then, keys come from the server file; other settings can be saved here.</div>`}
   <section class="card"><div class="ov">${items.map(x => `<button class="ovc" data-nav="${x.nav}"><b>${esc(x.title)}</b>${x.on ? pillFor(x.st) : '<span class="pill">Not set up</span>'}<small>${esc(x.st && x.on ? x.st.message : x.sub)}${x.st && x.on ? ' · ' + fmtTS(x.st.at) : ''}</small></button>`).join('')}</div></section>
@@ -394,13 +399,23 @@ function vMapping() {
   ${saveBar('quickbooks')}</section>`;
 }
 const carrierName = id => (DATA.carriers.find(c => c.id === id || c.id.replace(/[^a-z0-9]/g, '_') === id) || D.known_carriers.find(c => String(c.id).toLowerCase().replace(/[^a-z0-9]/g, '_') === id) || {}).name || id.toUpperCase();
+/* a carrier's field by its last part (url, token, track_url, track_auth …) */
+const CF = (c, k) => c.fields.find(f => f.k.endsWith('.' + k)) || { source: 'none' };
+const AUTH_LABEL = { bearer: 'Bearer token', header: 'Key in a header', oauth: 'OAuth client credentials', none: 'No key' };
+const srcTag = f => f.source === 'env' ? 'server file' : f.source === 'module' ? 'set here' : '';
 function vCarriers() {
-  return `<div class="vh"><div><h1>Carrier APIs</h1></div><button class="btn btn-p" data-act="car-add">＋ Add carrier API</button></div>
+  const part = (c, on, addr, keyF, st, sec, extra) => !on ? '<span class="pill">Not set up</span>'
+    : `<div class="mono" style="font-size:12px;word-break:break-all">${esc(addr.value || '—')}</div><small class="hint">${esc(srcTag(addr))}${extra ? ' · ' + extra : ''}${keyF && keyF.source !== 'none' ? ` · key ${esc(keyF.hint || 'set')}` : ''}</small>
+      <div style="margin-top:4px">${pillFor(st)} <small class="hint">${st ? esc(st.message) : ''}</small></div><button class="btn btn-s" style="margin-top:6px" data-act="test" data-sec="${sec}" data-carrier="${esc(c.id)}">${TEST_LABEL[sec]}</button>`;
+  return `<div class="vh"><div><h1>Carrier APIs</h1></div><button class="btn btn-p" data-act="car-add">＋ Add carrier</button></div>
   <section class="card"><div class="help">${HELP.carriers}</div>
-  ${D.carriers.length ? `<div class="tw" style="border:0;margin-top:12px"><table class="rp"><thead><tr><th>Carrier</th><th>API address</th><th>Token</th><th>Status</th><th></th></tr></thead><tbody>${D.carriers.map(c => { const [u, t] = c.fields;
-    return `<tr><td><b>${esc(carrierName(c.id))}</b><br><small class="hint mono">${esc(c.id)}</small></td><td class="mono" style="font-size:12px;word-break:break-all">${esc(u.value || '—')}<br><small class="hint">${u.source === 'env' ? 'server file' : u.source === 'module' ? 'set here' : ''}</small></td><td>${t.source === 'none' ? '<span class="pill">Not set</span>' : `<span class="pill ok">Set</span> <small class="hint">${esc(t.hint || '')} · ${t.source === 'env' ? 'server file' : 'set here'}</small>`}</td><td>${pillFor(c.status)}${c.status ? `<br><small class="hint">${esc(c.status.message)}</small>` : ''}</td>
-      <td style="white-space:nowrap"><button class="btn btn-s" data-act="test" data-sec="carrier" data-carrier="${esc(c.id)}">Check</button> <button class="btn btn-s" data-act="car-edit" data-carrier="${esc(c.id)}">Edit</button></td></tr>`; }).join('')}</tbody></table></div>`
-    : '<p class="hint" style="margin-bottom:0">No carrier API set up yet — bookings go to carriers by email.</p>'}</section>`;
+  ${D.carriers.length ? `<div class="tw" style="border:0;margin-top:12px"><table class="rp"><thead><tr><th>Carrier</th><th>Booking API</th><th>Track &amp; Trace</th><th></th></tr></thead><tbody>${D.carriers.map(c => {
+    const u = CF(c, 'url'), t = CF(c, 'token'), tu = CF(c, 'track_url'), ta = CF(c, 'track_auth'), how = ta.value || ta.def || 'bearer';
+    return `<tr><td><b>${esc(carrierName(c.id))}</b><br><small class="hint mono">${esc(c.id)}</small></td>
+      <td style="min-width:200px">${part(c, u.source !== 'none', u, t, c.status, 'carrier')}</td>
+      <td style="min-width:200px">${part(c, tu.source !== 'none', tu, how === 'oauth' || how === 'none' ? null : CF(c, 'track_key'), c.track_status, 'carrier-track', esc(AUTH_LABEL[how] || how) + (how === 'header' ? ' ' + esc(CF(c, 'track_header').value || 'Consumer-Key') : ''))}</td>
+      <td style="white-space:nowrap"><button class="btn btn-s" data-act="car-edit" data-carrier="${esc(c.id)}">Edit</button></td></tr>`; }).join('')}</tbody></table></div>`
+    : '<p class="hint" style="margin-bottom:0">No carrier API set up yet — bookings go to carriers by email, and tracking uses MGL records and staff updates.</p>'}</section>`;
 }
 function vAdmins() {
   const what = h => { const d = typeof h.detail === 'string' ? JSON.parse(h.detail || '{}') : (h.detail || {});
@@ -442,16 +457,37 @@ async function doConfirm() {
   const b = $('[data-act="confirm-save"]'); b.disabled = true;
   try { await PENDING_SAVE(pw); closeModal(); } catch (e) { toast(e.message, 'err'); b.disabled = false; $('#pw-confirm').select(); }
 }
+/* track & trace fields: [part of the key, input id, shown for these "how the key is sent" choices] */
+const TRACK_IN = [['track_url', 'ct-url', null], ['track_auth', 'ct-auth', null], ['track_header', 'ct-header', ['header']], ['track_key', 'ct-key', ['bearer', 'header', 'oauth']],
+  ['track_header2', 'ct-header2', ['bearer', 'header']], ['track_key2', 'ct-key2', ['bearer', 'header']], ['track_token_url', 'ct-tokurl', ['oauth']], ['track_client_id', 'ct-client', ['oauth']]];
+const secretPh = (f, what) => f && f.source !== 'none' ? `Saved${f.hint ? ' · ends ' + f.hint : ''} — leave empty to keep` : what;
+const valPh = (f, ph) => f?.source === 'env' ? 'From the server file: ' + (f.value || '') : ph;
 function carrierForm(id) {
-  const c = id ? D.carriers.find(x => x.id === id) : null, u = c?.fields[0], t = c?.fields[1];
+  const c = id ? D.carriers.find(x => x.id === id) : { fields: [] }, u = CF(c, 'url'), t = CF(c, 'token'), F = k => CF(c, k);
   const opts = [...DATA.carriers.map(x => [x.id.replace(/[^a-z0-9]/g, '_'), `${x.name} — ${x.full}`]), ...D.known_carriers.filter(k => !DATA.carriers.some(x => x.id === k.id)).map(k => [String(k.id).toLowerCase().replace(/[^a-z0-9]/g, '_'), k.name])];
-  modal(id ? 'Edit carrier API — ' + carrierName(id) : 'Add a carrier API', `<div class="g" style="gap:12px">
+  const how = F('track_auth').source === 'module' || F('track_auth').source === 'env' ? F('track_auth').value : 'bearer';
+  const inp = (k, idn, label, ph, type) => { const f = F(k); return `<label class="f" data-tk="${k}"><span>${label}</span><input id="${idn}" ${type === 'secret' ? 'type="password" autocomplete="new-password"' : ''} class="tin" style="text-align:left"
+    value="${type === 'secret' ? '' : esc(f.source === 'module' ? f.value || '' : '')}" placeholder="${esc(type === 'secret' ? secretPh(f, ph) : valPh(f, ph))}"></label>`; };
+  modal(id ? 'Edit carrier — ' + carrierName(id) : 'Add a carrier', `<div class="g" style="gap:12px">
     <label class="f"><span>Carrier</span><select id="car-id" class="tin" style="text-align:left" ${id ? 'disabled' : ''}><option value="">— choose —</option>${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
-    <label class="f"><span>Booking API address (must start with https://)</span><input id="car-url" class="tin" style="text-align:left" value="${esc(u?.source === 'module' ? u.value : '')}" placeholder="${esc(u?.source === 'env' ? 'From the server file: ' + u.value : 'https://…/v2/bookings')}"></label>
-    <label class="f"><span>API token</span><input id="car-token" type="password" autocomplete="new-password" class="tin" style="text-align:left" placeholder="${esc(t && t.source !== 'none' ? `Saved${t.hint ? ' · ends ' + t.hint : ''} — leave empty to keep` : 'Paste the token from the carrier')}"></label>
-    ${id && (u?.source === 'module' || t?.source === 'module') ? '<label class="chk"><input type="checkbox" id="car-remove"><span>Remove this carrier API (bookings go by email again)</span></label>' : ''}</div>`,
+    <h3 class="mh">Booking API <small class="hint">optional · DCSA Booking 2.0</small></h3>
+    <label class="f"><span>Booking API address (must start with https://)</span><input id="car-url" class="tin" style="text-align:left" value="${esc(u.source === 'module' ? u.value : '')}" placeholder="${esc(valPh(u, 'https://…/v2/bookings'))}"></label>
+    <label class="f"><span>API token</span><input id="car-token" type="password" autocomplete="new-password" class="tin" style="text-align:left" placeholder="${esc(secretPh(t, 'Paste the token from the carrier'))}"></label>
+    ${id && (u.source === 'module' || t.source === 'module') ? '<label class="chk"><input type="checkbox" id="car-remove"><span>Remove the booking API (bookings go by email again)</span></label>' : ''}
+    <h3 class="mh">Track &amp; Trace <small class="hint">optional · for Shipment Tracking</small></h3>
+    ${inp('track_url', 'ct-url', 'Track &amp; Trace events address (must start with https://)', 'https://…/v2/events')}
+    <label class="f"><span>How the key is sent</span><select id="ct-auth" class="tin" style="text-align:left">${[['bearer', 'Authorization: Bearer &lt;key&gt;'], ['header', 'Key in its own header (Maersk Consumer-Key, CMA CGM KeyId, Hapag-Lloyd X-IBM-Client-Id …)'], ['oauth', 'OAuth 2.0 client credentials (token address + client ID + secret)'], ['none', 'No key needed']].map(([v, l]) => `<option value="${v}" ${v === how ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${inp('track_header', 'ct-header', 'Header name for the key', 'Consumer-Key')}
+    ${inp('track_token_url', 'ct-tokurl', 'OAuth token address (must start with https://)', 'https://…/oauth2/token')}
+    ${inp('track_client_id', 'ct-client', 'OAuth client ID', 'Client ID from the carrier')}
+    ${inp('track_key', 'ct-key', 'Key / token (OAuth: client secret)', 'Paste the key from the carrier', 'secret')}
+    ${inp('track_header2', 'ct-header2', 'Second header name — only if the carrier needs two (e.g. X-IBM-Client-Secret)', 'optional')}
+    ${inp('track_key2', 'ct-key2', 'Second header value', 'optional', 'secret')}
+    ${id && TRACK_IN.some(([k]) => F(k).source === 'module') ? '<label class="chk"><input type="checkbox" id="ct-remove"><span>Remove Track &amp; Trace (tracking uses MGL records and staff updates again)</span></label>' : ''}</div>`,
     `<button class="btn" data-act="close">Cancel</button><button class="btn btn-p" data-act="car-save" data-carrier="${esc(id || '')}">Save…</button>`);
+  trackShow();
 }
+function trackShow() { const how = $('#ct-auth')?.value || 'bearer'; for (const [k, , on] of TRACK_IN) { const el = $(`[data-tk="${k}"]`); if (el) el.hidden = !!on && !on.includes(how); } }
 
 /* ---------- events ---------- */
 document.addEventListener('input', e => {
@@ -466,7 +502,7 @@ document.addEventListener('input', e => {
     const m = { ...(EDIT.quickbooks['qbo.item_map'] ?? f.value ?? {}) }; if (el.value.trim()) m[el.dataset.map] = el.value; else delete m[el.dataset.map];
     EDIT.quickbooks['qbo.item_map'] = m; const bar = el.closest('.card').querySelector('.bar'); if (bar) bar.outerHTML = saveBar('quickbooks'); }
 });
-document.addEventListener('change', e => { if (e.target.tagName === 'SELECT' && e.target.dataset.k) e.target.dispatchEvent(new Event('input', { bubbles: true })); });
+document.addEventListener('change', e => { if (e.target.tagName === 'SELECT' && e.target.dataset.k) e.target.dispatchEvent(new Event('input', { bubbles: true })); if (e.target.id === 'ct-auth') trackShow(); });
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-nav],[data-act],[data-copy]'); if (!t) { if (e.target.id === 'modal') closeModal(); return; }
   e.preventDefault();
@@ -490,13 +526,26 @@ document.addEventListener('click', async e => {
   else if (a === 'qb-disconnect') askPassword('Disconnect QuickBooks? Posting estimates and invoices stops until someone connects again.', async pw => { await api('POST', '/integrations/quickbooks/disconnect', { password: pw }); await load(); toast('QuickBooks disconnected'); });
   else if (a === 'car-add') carrierForm(null);
   else if (a === 'car-edit') carrierForm(t.dataset.carrier);
-  else if (a === 'car-save') { const id = t.dataset.carrier || $('#car-id').value, url = $('#car-url').value.trim(), token = $('#car-token').value, rm = $('#car-remove')?.checked;
+  else if (a === 'car-save') { const id = t.dataset.carrier || $('#car-id').value, url = $('#car-url').value.trim(), token = $('#car-token').value, rm = $('#car-remove')?.checked, trm = $('#ct-remove')?.checked;
     if (!id) { toast('Choose the carrier', 'err'); return; }
-    const values = {}; const k = 'carrier.' + id;
-    if (rm) { values[k + '.url'] = ''; values[k + '.token'] = ''; } else { if (url || !t.dataset.carrier) values[k + '.url'] = url; if (token) values[k + '.token'] = token; }
-    if (!rm && !t.dataset.carrier && (!url || !token)) { toast('Enter the API address and the token', 'err'); return; }
-    if (!Object.keys(values).length) { toast('Nothing changed', 'err'); return; }
-    askPassword(`${rm ? 'Remove' : 'Save'} the API for <b>${esc(carrierName(id))}</b>?`, async pw => { await api('PUT', '/integrations/carrier', { password: pw, carrier_id: id, values }); await load(); toast('Saved', 'ok'); }); }
+    const c = D.carriers.find(x => x.id === id) || { fields: [] }, values = {}, k = 'carrier.' + id;
+    if (rm) { values[k + '.url'] = ''; values[k + '.token'] = ''; } else { if (url && url !== CF(c, 'url').value) values[k + '.url'] = url; if (token) values[k + '.token'] = token; }
+    if (url && !token && CF(c, 'token').source === 'none' && !rm) { toast('Enter the booking API token too', 'err'); return; }
+    const how = $('#ct-auth').value;
+    if (trm) for (const [p] of TRACK_IN) { if (CF(c, p).source === 'module') values[k + '.' + p] = ''; }
+    else {
+      const turl = $('#ct-url').value.trim(), has = turl || CF(c, 'track_url').source !== 'none';
+      for (const [p, idn, on] of TRACK_IN) {
+        if (p === 'track_auth') { if (has && how !== (CF(c, p).value || 'bearer')) values[k + '.' + p] = how; continue; }
+        const el = $('#' + idn), v = el.type === 'password' ? el.value : el.value.trim(), f = CF(c, p);
+        if (on && !on.includes(how)) { if (f.source === 'module') values[k + '.' + p] = ''; continue; }   // a part this way of sending does not use
+        if (el.type === 'password' ? v : v !== (f.source === 'module' ? f.value || '' : '') && (v || f.source === 'module')) values[k + '.' + p] = v;
+      }
+      if (turl && how !== 'none' && !$('#ct-key').value && CF(c, 'track_key').source === 'none') { toast('Enter the track & trace key (or choose "No key needed")', 'err'); return; }
+      if (has && how === 'oauth' && (!($('#ct-tokurl').value.trim() || CF(c, 'track_token_url').source !== 'none') || !($('#ct-client').value.trim() || CF(c, 'track_client_id').source !== 'none'))) { toast('OAuth needs the token address and the client ID', 'err'); return; }
+    }
+    if (!Object.keys(values).length) { toast(t.dataset.carrier ? 'Nothing changed' : 'Enter a booking API or a track & trace address', 'err'); return; }
+    askPassword(`${rm || trm ? 'Change' : 'Save'} the connection for <b>${esc(carrierName(id))}</b>?`, async pw => { await api('PUT', '/integrations/carrier', { password: pw, carrier_id: id, values }); await load(); toast('Saved', 'ok'); }); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); if (e.key === 'Enter' && e.target.id === 'pw-confirm') { e.preventDefault(); doConfirm(); } });
 window.addEventListener('focus', () => { if (view === 'quickbooks' && !Object.keys(EDIT).length) load(); });

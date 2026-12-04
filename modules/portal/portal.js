@@ -14,16 +14,20 @@ const MODULES = [   // workflow order: customer → rates → quote → booking 
   ['quotation.html', 'Freight Quotation', 'Export, import and US trucking quotes — every mode', 'q'],
   ['booking.html', 'Booking', 'Carrier bookings and trucking load tenders', 'b'],
   ['doc-receipt.html', 'Dock Receipt', 'Vehicle, RoRo and container receipts', 'd'], ['documentation.html', 'Documentation', 'Master B/L SI and MGL House B/L', 'l'],
+  ['tracking.html', 'Shipment Tracking', 'Every container from empty pick-up to empty return — and customer updates', 't'],
   ['invoice.html', 'Invoicing', 'Invoices, QuickBooks and collections', 'i'],
   ['dashboard.html', 'Dashboard & Reports', 'KPIs and management reports for your scope', 'm'],
   ...(ME.api_admin ? [['integrations.html', 'API & Integrations', 'Email, QuickBooks, AI and carrier API connections — API administrators', 'a']] : [])];
-const ICON = { q: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5', b: 'M3 17h18l-2-6H5zM7 11V7h10v4M9 7V4h6v3', d: 'M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10', l: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7', i: 'M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6', c: 'M16 11a4 4 0 1 0-8 0M3 21a9 9 0 0 1 18 0M12 7a3 3 0 1 0 0-.01', m: 'M4 20V10M10 20V4M16 20v-7M22 20H2', a: 'M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-10 0zM12 17v5', r: 'M10.5 3a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15zM21 21l-5.2-5.2M12 7.5h-2.2a1.4 1.4 0 0 0 0 2.8h1.4a1.4 1.4 0 0 1 0 2.8H8.8M10.5 6.5v8' };
+const ICON = { q: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5', b: 'M3 17h18l-2-6H5zM7 11V7h10v4M9 7V4h6v3', d: 'M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10', l: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7', i: 'M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6', c: 'M16 11a4 4 0 1 0-8 0M3 21a9 9 0 0 1 18 0M12 7a3 3 0 1 0 0-.01', m: 'M4 20V10M10 20V4M16 20v-7M22 20H2', a: 'M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-10 0zM12 17v5', t: 'M3 17l2 4h14l2-4H3zM6 17V9h12v8M9 9V5h6v4M18 4h3M19.5 2.5v3', r: 'M10.5 3a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15zM21 21l-5.2-5.2M12 7.5h-2.2a1.4 1.4 0 0 0 0 2.8h1.4a1.4 1.4 0 0 1 0 2.8H8.8M10.5 6.5v8' };
 const svg = k => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[k]}"/></svg>`;
 let view = 'home', PEOPLE = null, USERS = null, TEAMS = null;
 function show(v) { if ((ME.must_change || ME.mfa_required) && v !== 'account') v = 'account'; view = v; $$('[data-view]').forEach(s => s.hidden = s.dataset.view !== v); $$('.nav a[data-nav]').forEach(a => a.classList.toggle('act', a.dataset.nav === v)); history.replaceState(null, '', '#' + v); ({ home: rHome, team: rTeam, admin: rAdmin, logins: rLogins, account: rAccount }[v] || (() => {}))(); window.scrollTo(0, 0); }
 
 /* ---------- home ---------- */
+let trackKick = 0;   // a tracking round (carrier checks, customer emails) at most every 15 min while the portal is open — the daily cron covers the rest
+function kickTracking() { if (Date.now() - trackKick < 15 * 60e3) return; trackKick = Date.now(); fetch('/api/tracking/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(() => {}); }
 async function rHome() {
+  kickTracking();
   $('#h-hello').textContent = `${new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening'}, ${ME.name.split(' ')[0]}`;
   $('#h-scope').innerHTML = `<span class="pill blue">${esc(ME.role_label)}</span> ${ME.team ? `<span class="pill">${esc(ME.team)}</span>` : ''} <span class="hint">You see ${ME.role === 'management' ? 'every team and every record' : ME.role === 'director' ? 'your own jobs and all jobs of your team members' : 'your own jobs'} · the CRM is shared by everyone</span>`;
   $('#h-mods').innerHTML = MODULES.map(([href, t, d, k]) => `<a class="mod" href="/${href}"><span class="mi">${svg(k)}</span><b>${t}</b><small>${d}</small></a>`).join('');

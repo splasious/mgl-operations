@@ -1380,11 +1380,20 @@ window.addEventListener('beforeunload', () => { if (view === 'edit') save(true);
 function saveSettingsFromForm() { $$('[data-s]').forEach(el => { setPath(S, el.dataset.s, el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value); }); saveS(); setSaved(); renderAside(); }
 
 /* init */
+/* links from Shipment Tracking: #find=MGL-… opens that job's invoice (or lists them when there are several) */
+function findRef() {
+  const m = /^#find=([A-Za-z0-9-]{4,30})$/.exec(location.hash); if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  const ref = m[1].toUpperCase(), L = list().filter(o => String(o.ref || '').toUpperCase() === ref);
+  if (L.length === 1) return openInv(L[0].id);
+  show('list'); $('#f-q').value = ref; renderList(); if (!L.length) toast(`No invoice for ${ref} in your scope`, 'err');
+}
 (async function init() {
   $('#f-status').innerHTML = `<option value="">All statuses</option><option value="open">Open (unpaid)</option>${['Draft', 'Approved', 'Sent', 'Partially paid', 'Overdue', 'Paid', 'Void'].map(s => `<option>${s}</option>`).join('')}`;
   $('#dl-charges').innerHTML = ['Ocean freight', 'Air freight', 'Origin terminal handling (THC)', 'Destination terminal handling', 'Pick-up / pre-carriage trucking', 'Delivery trucking', 'Export documentation fee', 'AES / EEI export filing', 'Bill of lading fee', 'Export customs clearance', 'Import customs clearance', 'Cargo insurance', 'Bunker adjustment (BAF)', 'Peak season surcharge', 'Detention', 'Demurrage', 'Storage', 'Chassis', 'Inspection / exam fee', 'Courier fee', 'Line haul (trucking)', 'Fuel surcharge (trucking)', 'Detention at pick-up', 'Detention at delivery', 'Liftgate', 'Lumper / unloading', 'Truck ordered not used (TONU)', 'Pier pass / clean truck fee', 'ISF 10+2 filing', 'Customs bond (single entry)', 'Duties & taxes (at cost)', 'CBP exam (at cost)', 'FDA / USDA / PGA filing'].map(x => `<option>${x}</option>`).join('');
   setSaved(); updateCounts(); show('dash');
-  if (apiOn()) syncFromServer(true).then(async () => { flush(); updateCounts(); await loadQuotes(true); if (view === 'dash') renderDash(); if (view === 'list') renderList(); const L = list().filter(x => x.qb?.id && !['Paid', 'Void', 'Draft'].includes(status(x))).slice(0, 20); for (const x of L) await qbRefresh(x, true); });
+  if (!apiOn()) findRef();
+  if (apiOn()) syncFromServer(true).then(async () => { flush(); updateCounts(); findRef(); await loadQuotes(true); if (view === 'dash') renderDash(); if (view === 'list') renderList(); const L = list().filter(x => x.qb?.id && !['Paid', 'Void', 'Draft'].includes(status(x))).slice(0, 20); for (const x of L) await qbRefresh(x, true); });
 })();
 window.__INV_TEST__ = { totals, displayLines, qbPayload: o => qbPayload(o), invoiceFromQuote, loadQuotes, checks };
 /* header search: Enter opens the list view filtered by the typed text (no inline handler, so the strict CSP applies) */

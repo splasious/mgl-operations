@@ -149,10 +149,30 @@ function loadRec(ref) {
   if (!BK[ref]) return toast('Booking not found', 'err');
   save(true); R = BK[ref]; R.req ||= {};
   loading = true; form.reset(); MGL.fill(R.form); loading = false;
-  LS.set('mgl_bk_last', ref); renderAll(); setStatus();
+  LS.set('mgl_bk_last', ref); renderAll(); setStatus(); trackChip(ref);
+}
+/* Shipment Tracking: where this booking's containers are now (confirmed sea bookings are tracked automatically) */
+let trkSeq = 0;
+async function trackChip(ref) {
+  const el = $('#trk'), seq = ++trkSeq; if (!el) return; el.hidden = true;
+  if (!ref || !apiOn()) return;
+  let t; try { t = await api('GET', '/tracking/' + encodeURIComponent(ref) + '?brief=1'); } catch (e) { return; }
+  if (seq !== trkSeq) return;
+  const att = (t.attention || []).filter(a => !a.handled), lv = att.some(a => a.level === 'high') ? 'bad' : att.length ? 'warn' : '';
+  const step = t.ahead ? `${t.ahead.label} ${t.ahead.done}/${t.ahead.total}` : t.stage ? t.stage.label : t.status === 'active' ? 'Booked — no moves yet' : t.status;
+  const eta = t.eta && t.eta.at ? ` · ${t.eta.kind === 'ACT' ? 'arrived' : 'ETA'} ${new Date(t.eta.at.slice(0, 10) + 'T12:00Z').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' })}` : '';
+  el.className = 'trkchip ' + lv; el.href = '/tracking.html#ship=' + encodeURIComponent(ref);
+  el.title = att.length ? att.map(a => a.text).join('\n') : 'Open in Shipment Tracking';
+  el.innerHTML = `<small>Tracking${att.length ? ' · ' + att.length + ' to check' : ''}</small><b>${esc(step + eta)}</b>`; el.hidden = false;
+}
+/* links from other modules (Shipment Tracking, Quotation): /booking.html#open=MGL-… */
+function openRef() {
+  const m = /^#open=([A-Za-z0-9-]{4,30})$/.exec(location.hash); if (!m) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  return m[1].toUpperCase();
 }
 async function newBooking(fromForm, source, quoteNo) {
-  if (R) save(true);
+  if (R) save(true); trackChip(null);
   let ref;
   try { ref = fromForm?.fwd_ref && /^[A-Z0-9]{2,8}-\d{4}-\d{3,8}$/.test(fromForm.fwd_ref) && !BK[fromForm.fwd_ref] ? fromForm.fwd_ref : await newRef(fromForm?.mode || 'FCL'); }
   catch (e) { online = false; setStatus(); toast('Cannot get a new MGL Ref — the PostgreSQL server is unreachable. Numbers are issued only by the server.', 'err'); return false; }
@@ -626,6 +646,9 @@ if (window.LocPick) { const F = $('#bk'); [['receipt', 1], ['delivery', 1], ['po
   const hand = LS.get('mgl_draft', null);           // hand-off from the Freight Quotation module
   if (hand && hand.fwd_ref && !BK[hand.fwd_ref]) { LS.del('mgl_draft'); const qno = (hand.comments || '').match(/quotation\s+([A-Z0-9-]+-Q\d+)/i)?.[1] || ''; if (await newBooking(hand, 'quote', qno)) return finish(); }
   else if (hand && hand.fwd_ref && BK[hand.fwd_ref]) LS.del('mgl_draft');
+  const want = openRef();
+  if (want && BK[want]) { loadRec(want); return finish(); }
+  if (want) toast(`No booking ${want} in your scope`, 'err');
   const last = LS.get('mgl_bk_last', null);
   if (last && BK[last]) loadRec(last); else { const any = Object.keys(BK).sort().pop(); if (any) loadRec(any); else await newBooking(); }
   finish();

@@ -3,7 +3,7 @@
  * Saving anything needs the person's password; every change goes to the audit log (field names only, never values)
  * and every API administrator gets an email. Keys are write-only: the page sees "set · ends …4f2a", never the key. */
 'use strict';
-module.exports = function admin(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, wrap, AUTH, hit }) {
+module.exports = function admin(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, TRACK, wrap, AUTH, hit }) {
   const deny = (res, error, extra = {}) => res.status(403).json({ error, ...extra });
   const guard = (req, res) => {
     if (req.auth?.role !== 'management' || !req.auth.api_admin) { deny(res, 'API & Integrations is for API administrators only'); return false; }
@@ -19,7 +19,7 @@ module.exports = function admin(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, wrap
     if (!guard(req, res)) return;
     const st = await CFG.statuses(), sections = [], carriers = [];
     for (const [id, s] of Object.entries(CFG.SECTIONS)) sections.push({ id, title: s.title, fields: await Promise.all(s.fields.map(f => CFG.describe(f))), status: st[id] || null });
-    for (const c of await CFG.carrierIds()) carriers.push({ id: c, fields: await Promise.all(CFG.carrierFields(c).map(f => CFG.describe(f))), status: st['carrier.' + c] || null });
+    for (const c of await CFG.carrierIds()) carriers.push({ id: c, fields: await Promise.all(CFG.carrierFields(c).map(f => CFG.describe(f))), status: st['carrier.' + c] || null, track_status: st['track.' + c] || null });
     const [known, admins, history] = await Promise.all([
       pool.sys('SELECT id, name FROM mgl.carrier ORDER BY name').then(r => r.rows).catch(() => []),
       pool.sys("SELECT id, name, email, (mfa_secret IS NOT NULL) AS mfa, last_login FROM mgl.app_user WHERE api_admin AND active AND role = 'management' ORDER BY name").then(r => r.rows),
@@ -52,10 +52,12 @@ module.exports = function admin(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, wrap
     if (!(await hit(pool, 'api-test:' + req.auth.id, 30, 900))) return res.status(429).json({ error: 'Too many tests — please wait a few minutes' });
     const s = req.params.section, carrierId = CFG.carrierKey(req.body?.carrier_id);
     const out = s === 'email' ? await EMAIL.test(req.auth.email) : s === 'quickbooks' ? await QBO.test() : s === 'ai' ? await AI.test()
-      : s === 'inttra' ? await CARRIERS.test('inttra') : s === 'carrier' && carrierId ? await CARRIERS.test('carrier.' + carrierId) : null;
+      : s === 'inttra' ? await CARRIERS.test('inttra') : s === 'carrier' && carrierId ? await CARRIERS.test('carrier.' + carrierId)
+      : s === 'carrier-track' && carrierId ? await TRACK.test(carrierId) : null;
     if (!out) return res.status(404).json({ error: 'Unknown section' });
-    await CFG.status(s === 'carrier' ? 'carrier.' + carrierId : s, out.ok, out.message);   // recorded before the page reloads
-    res.json({ ...out, status: (await CFG.statuses())[s === 'carrier' ? 'carrier.' + carrierId : s] || null });
+    const key = s === 'carrier' ? 'carrier.' + carrierId : s === 'carrier-track' ? 'track.' + carrierId : s;
+    await CFG.status(key, out.ok, out.message);   // recorded before the page reloads
+    res.json({ ...out, status: (await CFG.statuses())[key] || null });
   }));
 
   /* QuickBooks: disconnect (Connect is a browser redirect: GET /api/qbo/connect) */

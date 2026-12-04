@@ -686,13 +686,22 @@ window.addEventListener('resize', () => { if (view === 'edit' && etab !== 'form'
 window.addEventListener('beforeunload', () => { if (view === 'edit') save(true); });
 function saveSettingsFromForm() { $$('[data-s]').forEach(el => { const p = el.dataset.s.split('.'); let o = S; for (let i = 0; i < p.length - 1; i++) o = o[p[i]] = o[p[i]] || {}; o[p.at(-1)] = el.type === 'number' ? +el.value : el.value; }); saveS(); setStatus(); renderAside(); }
 
+/* links from Shipment Tracking: #find=MGL-… opens that job's dock receipt (or lists them when there are several) */
+function findRef() {
+  const m = /^#find=([A-Za-z0-9-]{4,30})$/.exec(location.hash); if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  const ref = m[1].toUpperCase(), L = list().filter(o => String(o.ref || '').toUpperCase() === ref);
+  if (L.length === 1) return openDR(L[0].id);
+  show('list'); $('#f-q').value = ref; renderList(); if (!L.length) toast(`No dock receipt for ${ref} in your scope`, 'err');
+}
 /* ======================= init ======================= */
 (function init() {
   $('#dl-crm').innerHTML = crmOrgs().slice(0, 3000).map(o => `<option value="${esc(o.name)}">${esc((o.types || []).join(', '))}${o.city ? ' · ' + esc(o.city) : ''}</option>`).join('');
   $('#dl-carrier').innerHTML = CARRIERS.map(c => `<option value="${esc(c)}">`).join('');
   $('#f-status').innerHTML = `<option value="">All statuses</option><option value="open">Open (not delivered)</option>${STATUSES.map(s => `<option>${s}</option>`).join('')}`;
   setStatus(); updateCounts(); show('dash');
-  if (apiOn()) syncFromServer(true).then(() => { flush(); updateCounts(); if (view === 'dash') renderDash(); if (view === 'list') renderList(); });
+  if (apiOn()) syncFromServer(true).then(() => { flush(); updateCounts(); if (view === 'dash') renderDash(); if (view === 'list') renderList(); findRef(); });
+  else findRef();
   setInterval(() => { updateCounts(); if (view === 'dash') renderDash(); }, 5 * 60 * 1000);
 })();
 /* header search: Enter opens the list view filtered by the typed text (no inline handler, so the strict CSP applies) */

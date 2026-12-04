@@ -42,6 +42,7 @@ EXTRA = '''
 .help{font-size:13px;line-height:1.55;color:var(--text)}.help ol{margin:6px 0 0;padding-left:20px}.help li{margin:3px 0}.help code,.cp code{font-family:var(--mono);font-size:12px;background:var(--accent-soft);padding:1px 5px;border-radius:4px}
 .cp{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#F5F8FF;border:1px dashed #84ADFF;border-radius:8px;padding:10px 12px;margin:10px 0}
 .warnbox{border:1px solid #FEC84B;background:#FFFAEB;border-radius:10px;padding:14px 16px;font-size:13.5px;line-height:1.5}.errbox{border:1px solid #FECDCA;background:#FEF3F2;border-radius:10px;padding:16px;font-size:14px}
+.mh{margin:6px 0 -4px;font-size:13.5px;border-top:1px solid var(--border);padding-top:12px}.mh small{font-weight:400;margin-left:6px}[hidden]{display:none!important}
 table.rp{min-width:0;width:100%}.rp td,.rp th{vertical-align:middle}.rp input.tin{width:100%;text-align:left}.mono{font-family:var(--mono)}
 .dlg{width:min(620px,100%)}#toast{position:fixed}
 '''
