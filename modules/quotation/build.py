@@ -6,7 +6,7 @@ CSS = open(ROOT + 'shared/quote.css').read()
 LOGO_B64 = open(ROOT + 'shared/brand/logo.b64').read().strip()
 ICON_B64 = open(ROOT + 'shared/brand/icon.b64').read().strip()
 JS = open('app.js').read()
-VENDOR = open(ROOT + 'shared/brand/jspdf.umd.min.js').read() + '\n' + open(ROOT + 'shared/brand/jspdf.plugin.autotable.min.js').read()
+VENDOR = open(ROOT + 'shared/brand/jspdf.umd.min.js').read().replace('//# sourceMappingURL=jspdf.umd.min.js.map', '') + '\n' + open(ROOT + 'shared/brand/jspdf.plugin.autotable.min.js').read()
 
 def f(label, b, typ='text', req=False, ph='', cls='', opts=None, rows=None, hint='', extra='', attr='data-b'):
     star = '<b>*</b>' if req else ''

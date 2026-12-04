@@ -19,7 +19,7 @@ async function qboToken() {
   const refresh = await refreshToken();
   QBO_REALM = (await getSetting('qbo_realm'))?.id || process.env.QBO_REALM_ID || null;
   if (!(await CFG.get('qbo.client_id')) || !refresh || !QBO_REALM) { const e = new Error('QuickBooks is not connected yet — Management: API & Integrations → QuickBooks → Connect'); e.status = 501; throw e; }
-  const r = await fetch(QBO_TOKEN_URL(), { method: 'POST', headers: { Authorization: await qboBasic(), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh }) });
+  const r = await fetch(QBO_TOKEN_URL(), { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(20000), headers: { Authorization: await qboBasic(), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error('QuickBooks sign-in expired — reconnect in API & Integrations (' + (j.error || r.status) + ')'); e.status = 502; CFG.status('quickbooks', false, e.message); throw e; }
   if (j.refresh_token && j.refresh_token !== refresh) await saveRefreshToken(j.refresh_token);
@@ -28,7 +28,7 @@ async function qboToken() {
 }
 async function qbo(token, method, p, body, opt = {}) {
   const r = await fetch(`${await QBO_BASE()}/v3/company/${QBO_REALM}/${p}${p.includes('?') ? '&' : '?'}minorversion=75`, {
-    method, headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': opt.octet ? 'application/octet-stream' : 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    method, redirect: 'manual', signal: AbortSignal.timeout(30000), headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': opt.octet ? 'application/octet-stream' : 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error('QuickBooks: ' + (j.Fault?.Error?.[0]?.Detail || j.Fault?.Error?.[0]?.Message || r.status)); e.status = r.status === 401 ? 502 : 502; if (r.status === 401) QBO_ACCESS = null; CFG.status('quickbooks', false, e.message); throw e; }
   CFG.status('quickbooks', true, 'Working');
@@ -70,7 +70,7 @@ app.get('/api/qbo/callback', wrap(async (req, res) => {
   if (error) return res.status(400).send(`<h3>QuickBooks connection cancelled</h3><p>${String(error).replace(/</g, '&lt;')}</p>`);
   const st = await qboCheckState(state);
   if (!st || !code || !/^\d+$/.test(realmId || '')) return res.status(400).send('<h3>Invalid or expired QuickBooks sign-in — start again from API &amp; Integrations</h3>');
-  const r = await fetch(QBO_TOKEN_URL(), { method: 'POST', headers: { Authorization: await qboBasic(), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: await CFG.get('qbo.redirect_uri') }) });
+  const r = await fetch(QBO_TOKEN_URL(), { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(20000), headers: { Authorization: await qboBasic(), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: await CFG.get('qbo.redirect_uri') }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) return res.status(502).send('<h3>QuickBooks token exchange failed</h3><p>' + String(j.error || r.status).replace(/</g, '&lt;') + '</p>');
   await saveRefreshToken(j.refresh_token); await setSetting('qbo_realm', { id: realmId, connected_at: new Date().toISOString(), by: st.user });

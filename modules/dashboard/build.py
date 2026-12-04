@@ -5,7 +5,7 @@ SHELL = open(ROOT + 'shared/quote.css').read()
 LOGO = open(ROOT + 'shared/brand/logo.b64').read().strip()
 ICON = open(ROOT + 'shared/brand/icon.b64').read().strip()
 V = ROOT + 'node_modules/'
-JSPDF = open(V + 'jspdf/dist/jspdf.umd.min.js').read()
+JSPDF = open(V + 'jspdf/dist/jspdf.umd.min.js').read().replace('//# sourceMappingURL=jspdf.umd.min.js.map', '')   # no .map file is shipped
 AUTOT = open(V + 'jspdf-autotable/dist/jspdf.plugin.autotable.min.js').read()
 FFLATE = open(V + 'fflate/umd/index.js').read()
 JS = f"window.MGL_LOGO='data:image/png;base64,{LOGO}';\n" + open(ROOT + 'shared/xlsx.js').read() + '\n' + open('charts.js').read() + '\n' + open('app.js').read().replace("'PNG', 28, 11, 104, 32", "'PNG', 34, 11, 93, 32")

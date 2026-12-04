@@ -5,7 +5,7 @@ SHELL = open(ROOT + 'shared/quote.css').read()
 LOGO = open(ROOT + 'shared/brand/logo.b64').read().strip()
 ICON = open(ROOT + 'shared/brand/icon.b64').read().strip()
 V = ROOT + 'node_modules/'
-JSPDF = open(V + 'jspdf/dist/jspdf.umd.min.js').read()
+JSPDF = open(V + 'jspdf/dist/jspdf.umd.min.js').read().replace('//# sourceMappingURL=jspdf.umd.min.js.map', '')   # no .map file is shipped
 AUTOT = open(V + 'jspdf-autotable/dist/jspdf.plugin.autotable.min.js').read()
 FFLATE = open(V + 'fflate/umd/index.js').read()
 CR = base64.b64encode(open('fonts/Carlito-Regular.sub.ttf', 'rb').read()).decode()

@@ -101,6 +101,7 @@ function clean(f, raw) {
   if (!f.secret && /[\r\n<>"`]/.test(v) && !f.k.endsWith('.from')) throw bad(`${f.label} may not contain line breaks or < > " \``);
   if (f.k.endsWith('.from') && /[\r\n]/.test(v)) throw bad(`${f.label} may not contain line breaks`);
   if (f.url && !/^https:\/\/[^\s<>"'`]+$/i.test(v) && !(f.localOk && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/[^\s<>"'`]*$/i.test(v))) throw bad(`${f.label} must start with https://`);
+  if (f.url && !f.localOk && v && notPublic(v)) throw bad(`${f.label} must be a public internet address — not localhost, a private network or a cloud metadata address`);
   if (f.email && !EMAIL_RE.test(v)) throw bad(`${f.label} must be one email address`);
   if (f.type === 'number' && !/^\d{1,5}$/.test(v)) throw bad(`${f.label} must be a number`);
   if (f.host && !/^[A-Za-z0-9.-]{1,253}$/.test(v)) throw bad(`${f.label} must be a host name, e.g. smtp.office365.com`);
@@ -109,6 +110,19 @@ function clean(f, raw) {
   return v;
 }
 const bad = m => { const e = new Error(m); e.status = 400; return e; };
+/* the server calls these addresses itself, so they may not point inside a network (SSRF): localhost, private and
+ * link-local ranges (169.254.x.x is the cloud metadata service), carrier-grade NAT, IPv6 local, single-label and internal names.
+ * The URL parser normalises 2130706433 / 0x7f.1 / 017.0.0.1 style hosts to dotted IPv4 first. (The QuickBooks redirect
+ * address is only sent to the browser, so it keeps its http://localhost exception for local testing.) */
+function notPublic(u) {
+  let h; try { h = new URL(u).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); } catch (e) { return true; }
+  if (!h || h === 'localhost' || /\.(localhost|local|internal|intranet|lan|corp|home\.arpa)$/.test(h)) return true;
+  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
+  if (v4) { const a = +v4[1], b = +v4[2];
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)); }
+  if (h.includes(':')) return h === '::' || h === '::1' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h) || /^::ffff:/.test(h) || /^64:ff9b:/.test(h);
+  return !h.includes('.');   // single-label names resolve inside the local network
+}
 
 /* ---------- store with a short cache (several server instances: changes reach the others within 30 s) ---------- */
 module.exports = function config(pool) {

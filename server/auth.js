@@ -74,10 +74,13 @@ const cookies = req =>Object.fromEntries(String(req.headers.cookie || '').split(
 const ipOf = req => String(req.ip || req.socket?.remoteAddress || '').slice(0, 60);
 
 /* ---------- rate limits (shared by every server instance: counted in PostgreSQL) ---------- */
+/* fixed-window counter. bucket = the moment the window ends (Unix seconds), so windows of every length share one scale
+ * and the occasional clean-up removes only windows that are already over (it used to compare against a minutes-based
+ * number, which wiped every live counter longer than one minute and let the sign-in / reset / email limits restart) */
 async function hit(pool, key, max, windowSec) {
-  const bucket = Math.floor(Date.now() / 1000 / windowSec);
-  const r = await pool.sys(`INSERT INTO mgl.rate_limit (key, bucket, n) VALUES ($1, $2, 1) ON CONFLICT (key, bucket) DO UPDATE SET n = mgl.rate_limit.n + 1 RETURNING n`, [String(key).slice(0, 200), bucket]);
-  if (Math.random() < 0.01) pool.sys('DELETE FROM mgl.rate_limit WHERE bucket < $1', [Math.floor(Date.now() / 1000 / 86400) * 86400 / 60 - 1440]).catch(() => {});
+  const now = Math.floor(Date.now() / 1000), ends = (Math.floor(now / windowSec) + 1) * windowSec;
+  const r = await pool.sys(`INSERT INTO mgl.rate_limit (key, bucket, n) VALUES ($1, $2, 1) ON CONFLICT (key, bucket) DO UPDATE SET n = mgl.rate_limit.n + 1 RETURNING n`, [String(key).slice(0, 200), ends]);
+  if (Math.random() < 0.01) pool.sys('DELETE FROM mgl.rate_limit WHERE bucket <= $1', [now]).catch(() => {});
   return r.rows[0].n <= max;
 }
 /* ---------- two-step sign-in: TOTP (RFC 6238 — 6 digits, 30 s, SHA-1; Microsoft / Google Authenticator, 1Password …) ---------- */
