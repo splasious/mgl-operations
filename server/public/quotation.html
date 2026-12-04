@@ -1242,7 +1242,11 @@ function renderMetrics() {
   if (m === 'AIR') cells.push(['Volumetric (÷6000)', Math.round(x.cbm * 166.67).toLocaleString() + ' kg'], ['Chargeable weight', x.chg.toLocaleString() + ' kg', 1]);
   $('#metrics').innerHTML = cells.map(([k, v, h]) => `<div class="${h ? 'hl' : ''}"><small>${k}</small><strong>${v}</strong></div>`).join('');
 }
-function codeOpts(sec, cur) { const tr = isTruck(R.quote); return CC.filter(c => c.sec === sec && (c.code === cur || (tr ? TRUCK_OK.has(c.code) : !TRUCK_ONLY.has(c.code)))).map(c => `<option value="${esc(c.code)}" ${c.code === cur ? 'selected' : ''}> ${esc(c.code)} — ${esc(c.name)}</option>`).join('') + `<option value="OTH" ${cur === 'OTH' ? 'selected' : ''}>OTH — Other</option>`; }
+function codeOpts(sec, cur) {
+  const tr = isTruck(R.quote), list = CC.filter(c => c.sec === sec && (c.code === cur || (tr ? TRUCK_OK.has(c.code) : !TRUCK_ONLY.has(c.code))));
+  /* a code from elsewhere (a carrier's own surcharge from Rate Search, or a standard code under another heading) stays shown as it is */
+  const own = cur && cur !== 'OTH' && !list.some(c => c.code === cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}${CCM[cur] ? ' — ' + esc(CCM[cur].name) : ''}</option>` : '';
+  return own + list.map(c => `<option value="${esc(c.code)}" ${c.code === cur ? 'selected' : ''}> ${esc(c.code)} — ${esc(c.name)}</option>`).join('') + `<option value="OTH" ${cur === 'OTH' ? 'selected' : ''}>OTH — Other</option>`; }
 let CHG = 0;   // carrier option that toolbar actions (standard charges, suggestions) apply to
 const arrOf = i => { const q = R.quote; if (i > 0 && q.options?.[i]) return (q.options[i].charges ||= []); return q.charges; };
 function chgArr() { return arrOf(CHG); }
@@ -2187,8 +2191,10 @@ function fromRates(p) {
   const eqOf = code => { for (const m of ['FCL', 'OOG']) { const e = (MODES[m].eq || []).find(x => x.endsWith('(' + code + ')')); if (e) return { mode: m, type: e }; } return lcl ? { mode: 'LCL' } : { mode: 'FCL', type: MODES.FCL.defEq }; };
   const e0 = eqOf(r0.equipment);
   const lbl = (name, code) => !name ? (code || '') : /\([A-Z]{2}[A-Z0-9]{3}\)$/.test(name) ? name : code ? `${name} (${code})` : name;
-  const line = (code, buy, desc) => { const c = CCM[code]; return { sec: c ? c.sec : 'F', code, desc: desc || (c ? c.name : code + ' surcharge'), basis: c && c.basis !== 'Per container' ? c.basis : basis, qty: '', cur: 'USD', buy: String(buy), sell: '' }; };
-  const charges = r => [line('OFR', r.ocean, 'Ocean freight'), ...(r.surcharges || []).filter(s => !s.included && +s.amount > 0).map(s => line(String(s.code).toUpperCase().slice(0, 12), s.amount))];
+  /* the rate's freight breakup: where each charge is paid and per B/L come from Rate Search when it was saved there */
+  const line = (code, buy, desc, s = {}) => { const c = CCM[code]; return { sec: ['O', 'F', 'D'].includes(s.sec) ? s.sec : c ? c.sec : 'F', code, desc: desc || (c ? c.name : s.desc || code + ' surcharge'),
+    basis: s.per === 'bl' ? 'Per B/L' : c && c.basis !== 'Per container' ? c.basis : basis, qty: '', cur: 'USD', buy: String(buy), sell: '' }; };
+  const charges = r => [line('OFR', r.ocean, 'Ocean freight'), ...(r.surcharges || []).filter(s => !s.included && +s.amount > 0).map(s => line(String(s.code).toUpperCase().slice(0, 12), s.amount, '', s))];
   const src = r => (r.source === 'history' ? `past MGL quote ${r.quote_date || ''}` : r.source === 'contract' ? `contract ${r.contract_no || ''}`.trim() : 'spot quote') + (r.source !== 'history' && r.valid_to ? `, valid to ${r.valid_to}` : '');
   const route = r => r.via ? 'Transshipment' : 'Direct', s = v => v == null ? '' : String(v);
   const q = { mode: e0.mode, dir: 'Export', scope: MODES[e0.mode].scopes[0], rate_type: r0.source === 'contract' ? 'Contract' : 'Spot', currency: 'USD',

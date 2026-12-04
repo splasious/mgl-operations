@@ -91,7 +91,8 @@ const surTxt = list => (list || []).map(s => s.included ? `${s.code} incl.` : `$
 const freeTxt = r => (r.free_days_origin == null && r.free_days_dest == null) ? '—' : `${r.free_days_origin ?? '—'} / ${r.free_days_dest ?? '—'} days`;
 const laneTxt = r => `${r.pol || ''}${r.pol ? '' : esc(r.pol_name || '?')} → ${r.pod || ''}${r.pod ? '' : esc(r.pod_name || '?')}`;
 const codeChip = (code, name) => code ? `<span class="code" title="${esc(name || '')}">${esc(code)}</span>` : `<span class="hint">${esc(name || '?')}</span>`;
-const refOf = r => r.source === 'history' ? `MGL quote · ${fmtMon(r.quote_date)}` : r.source === 'spot' ? 'Spot quote' : r.contract_no ? 'Contract ' + r.contract_no : 'Contract';
+const refOf = r => r.source === 'history' ? `MGL quote · ${fmtMon(r.quote_date)}` : r.source === 'spot' ? (r.contract_no ? 'Spot quote ' + r.contract_no : 'Spot quote') : r.contract_no ? 'Contract ' + r.contract_no : 'Contract';
+const sheetRef = s => s.kind === 'spot' ? (s.contract_no ? 'Spot quote ' + s.contract_no : 'Spot quote') : 'Contract ' + (s.contract_no || '');
 const byOf = r => [r.created_name, r.created_team, r.source === 'history' ? '' : fmtTS(r.created_at)].filter(Boolean).join(' · ');
 function validCell(r) {
   if (r.source === 'history') return `<span class="hint">quoted ${esc(fmtD(r.quote_date))}</span>`;
@@ -175,8 +176,8 @@ function rateDetail(r) {
   const kv = (k, v) => v == null || v === '' ? '' : `<span>${esc(k)}</span><div>${v}</div>`;
   modal(`${r.carrier_name} · ${refOf(r)}`, `<div class="kv2">${kv('Source', `<span class="srcp ${r.source}">${SRC[r.source]}</span>`)}
 ${kv('Origin port', `${codeChip(r.pol, r.pol_name)} ${esc(r.pol_name || '')}`)}${kv('Destination port', `${codeChip(r.pod, r.pod_name)} ${esc(r.pod_name || '')}`)}
-${kv('Place of receipt', esc(r.place_of_receipt))}${kv('Final destination', esc(r.final_destination))}${kv('Via', esc(r.via))}
-${kv('Equipment', esc(`${r.equipment} — ${EQ_LABEL[r.equipment] || ''}`))}${kv('Ocean freight', usd(r.ocean))}${kv('Surcharges', esc(surTxt(r.surcharges)))}${kv('All-in', `<b class="mono">${usd(r.all_in)}</b>`)}
+${kv('Place of receipt', esc(r.place_of_receipt))}${kv('Final delivery', esc(r.final_destination))}${kv('Routing', r.source === 'history' ? '' : r.via ? 'Transshipment via ' + esc(r.via) : 'Direct')}
+${kv('Equipment', esc(`${r.equipment} — ${EQ_LABEL[r.equipment] || ''}`))}${kv('Freight breakup', bkView(r))}
 ${kv('Transit', r.transit_days != null ? r.transit_days + ' days' : '')}${kv('Free time', freeTxt(r) + ' (origin / destination)')}${kv('Commodity', esc(r.commodity))}
 ${kv('Valid', r.source === 'history' ? 'Quoted ' + esc(fmtD(r.quote_date)) : esc([fmtD(r.valid_from), fmtD(r.valid_to)].filter(Boolean).join(' – ')))}${kv('Remarks', esc(r.remarks))}
 ${kv(r.source === 'history' ? 'Quoted by' : 'Saved by', esc(byOf(r)))}</div>
@@ -270,7 +271,7 @@ async function rLibrary() {
     $('#l-count').textContent = `${j.items.length} sheet${j.items.length === 1 ? '' : 's'} · ${j.items.reduce((a, x) => a + x.rates, 0).toLocaleString('en-US')} rates`;
     $('#l-out').innerHTML = j.items.length ? `<table class="lt rp"><thead><tr><th>Carrier &amp; contract</th><th>From</th><th>Valid</th><th class="n">Rates</th><th>Status</th><th>Saved by</th><th></th></tr></thead><tbody>${j.items.map(s => {
       const exp = s.valid_to && daysTo(s.valid_to) < 0, mine = s.created_by === j.me;
-      return `<tr class="${s.status === 'replaced' ? 'exp' : ''}"><td><b>${esc(s.carrier_name)}</b><span class="sm">${s.kind === 'spot' ? 'Spot quote' : 'Contract ' + esc(s.contract_no || '')}</span></td><td>${esc(SRCL[s.source] || s.source || '')}<span class="sm">${esc(s.file_name || '')}</span></td>
+      return `<tr class="${s.status === 'replaced' ? 'exp' : ''}"><td><b>${esc(s.carrier_name)}</b><span class="sm">${esc(sheetRef(s))}</span></td><td>${esc(SRCL[s.source] || s.source || '')}<span class="sm">${esc(s.file_name || '')}</span></td>
 <td>${esc([fmtD(s.valid_from, false), fmtD(s.valid_to)].filter(Boolean).join(' – ') || '—')}</td><td class="n">${s.rates.toLocaleString('en-US')}</td>
 <td>${s.status === 'replaced' ? '<span class="pill">Replaced</span>' : exp ? '<span class="pill bad">Expired</span>' : '<span class="pill ok">Active</span>'}</td><td><span class="sm">${esc([s.created_name, s.created_team, fmtTS(s.created_at)].filter(Boolean).join(' · '))}</span></td>
 <td style="white-space:nowrap"><button class="btn btn-s" data-sheet="${s.id}">View rates</button>${mine || j.can_delete_any ? ` <button class="btn btn-s btn-g" data-del="${s.id}" aria-label="Delete">Delete</button>` : ''}</td></tr>`; }).join('')}</tbody></table>`
@@ -280,7 +281,7 @@ async function rLibrary() {
 async function viewSheet(id) {
   try {
     const { sheet: s, rates } = await api('GET', '/rates/sheets/' + id);
-    modal(`${s.carrier_name} · ${s.kind === 'spot' ? 'Spot quote' : 'Contract ' + (s.contract_no || '')}`,
+    modal(`${s.carrier_name} · ${sheetRef(s)}`,
       `<p class="hint" style="margin-top:0">${s.rates.toLocaleString('en-US')} rates · ${esc([fmtD(s.valid_from), fmtD(s.valid_to)].filter(Boolean).join(' – ') || 'no dates')} · saved by ${esc([s.created_name, s.created_team, fmtTS(s.created_at)].filter(Boolean).join(' · '))}${s.status === 'replaced' ? ' · <b>replaced by a newer version</b>' : ''}${s.rates > rates.length ? ` · first ${rates.length.toLocaleString('en-US')} shown` : ''}</p>
 <div class="tw"><table class="lt"><thead><tr><th>Origin</th><th>Destination</th><th>Equip.</th><th class="n">Ocean</th><th>Surcharges</th><th class="n">All-in</th><th>Transit</th><th>Free time</th><th>Valid to</th><th>Remarks</th></tr></thead><tbody>
 ${rates.slice(0, 2000).map(r => `<tr><td>${codeChip(r.pol, r.pol_name)}<span class="sm">${esc(r.pol_name || '')}</span></td><td>${codeChip(r.pod, r.pod_name)}<span class="sm">${esc(r.pod_name || '')}</span></td><td>${esc(r.equipment)}</td><td class="n amt">${usd(r.ocean)}</td><td><span class="sm" style="color:var(--text)">${esc(surTxt(r.surcharges))}</span></td><td class="n"><b class="mono">${usd(r.all_in)}</b></td><td>${r.transit_days ?? '—'}</td><td>${freeTxt(r)}</td><td>${esc(fmtD(r.valid_to || s.valid_to))}</td><td><span class="sm">${esc(r.remarks || '')}</span></td></tr>`).join('')}</tbody></table></div>`);
@@ -288,7 +289,7 @@ ${rates.slice(0, 2000).map(r => `<tr><td>${codeChip(r.pol, r.pol_name)}<span cla
 }
 function askDelete(id) {
   const s = LIB?.items.find(x => x.id === id); if (!s) return;
-  modal('Delete from the library?', `<p style="margin-top:0"><b>${esc(s.carrier_name)} · ${s.kind === 'spot' ? 'Spot quote' : 'Contract ' + esc(s.contract_no || '')}</b> — ${s.rates.toLocaleString('en-US')} rates. Everyone stops seeing these rates. If this sheet replaced an earlier version, that version becomes active again.</p>`,
+  modal('Delete from the library?', `<p style="margin-top:0"><b>${esc(s.carrier_name)} · ${esc(sheetRef(s))}</b> — ${s.rates.toLocaleString('en-US')} rates. Everyone stops seeing these rates. If this sheet replaced an earlier version, that version becomes active again.</p>`,
     `<button class="btn" data-act="close">Cancel</button><button class="btn btn-p" data-act="del-go" data-id="${id}" style="background:var(--danger);border-color:var(--danger)">Delete</button>`);
 }
 
@@ -299,7 +300,7 @@ async function rExpiring() {
     if (days === 7) $('#n-exp').textContent = j.items.length || '';
     $('#e-out').innerHTML = j.items.length ? `<table class="lt rp"><thead><tr><th>Carrier</th><th>Lane</th><th>Equipment</th><th class="n">From (all-in)</th><th>Valid until</th><th class="n">MGL quotes on lane (90 days)</th><th></th></tr></thead><tbody>${j.items.map(x => {
       const d = daysTo(x.valid_to);
-      return `<tr><td><b>${esc(x.carrier_name)}</b><span class="sm">${x.kind === 'spot' ? 'Spot quote' : 'Contract ' + esc(x.contract_no || '')}</span></td><td>${codeChip(x.pol, x.pol_name)} → ${codeChip(x.pod, x.pod_name)}<span class="sm">${esc(x.pol_name || '')} → ${esc(x.pod_name || '')}</span></td><td>${esc(x.equipment)}</td><td class="n amt">${usd(x.from_all_in)}</td>
+      return `<tr><td><b>${esc(x.carrier_name)}</b><span class="sm">${esc(sheetRef(x))}</span></td><td>${codeChip(x.pol, x.pol_name)} → ${codeChip(x.pod, x.pod_name)}<span class="sm">${esc(x.pol_name || '')} → ${esc(x.pod_name || '')}</span></td><td>${esc(x.equipment)}</td><td class="n amt">${usd(x.from_all_in)}</td>
 <td><span class="pill ${d <= 2 ? 'bad' : 'warn'}">${esc(fmtD(x.valid_to, false))} · ${d === 0 ? 'today' : d + (d === 1 ? ' day' : ' days')}</span></td><td class="n">${x.quotes_90d ? `<b>${x.quotes_90d}</b>` : '<span class="hint">0</span>'}</td>
 <td><button class="btn btn-s" data-lane="${esc(x.pol)}|${esc(x.pod)}|${esc(x.pol_name || '')}|${esc(x.pod_name || '')}">Search lane</button></td></tr>`; }).join('')}</tbody></table>`
       : `<div class="empty">No active rate ends within ${days} days.</div>`;
@@ -550,30 +551,82 @@ ${ok.length > 40 ? `<p class="hint">First 40 of ${ok.length.toLocaleString('en-U
 }
 
 /* ======================= SAVE A SPOT RATE ======================= */
-let SP = null;
-const spNew = () => ({ file: null, preview: '', carrier: '', carrier_other: '', pol: '', pod: '', valid_to: addDays(todayISO(), 7), transit: '', free_o: '', free_d: '', remarks: '', rows: [{ eq: '40HC', ocean: '', sur: '' }], src: 'manual', busy: false });
-function parseSur(t) {
-  return String(t || '').split(/[,;·+\n]/).map(x => str(x)).filter(Boolean).map(x => { const m = /^([A-Za-z][A-Za-z0-9]{1,11})\s*[:=]?\s*(.*)$/.exec(x); if (!m) return null;
-    return isIncl(m[2]) ? { code: m[1].toUpperCase(), amount: 0, included: true } : num(m[2]) > 0 ? { code: m[1].toUpperCase(), amount: num(m[2]), included: false } : null; }).filter(Boolean);
+/* charges a carrier spot quote is usually broken down into — the same codes, "paid at" and basis as Freight Quotation,
+ * so the breakup lands under origin / freight / destination when the rate is used in a quotation */
+const CHG = [
+  ['PUP', 'O', 'Pick-up / pre-carriage trucking'], ['OTHC', 'O', 'Origin terminal handling (THC)'], ['DOC', 'O', 'Export documentation fee', 'bl'],
+  ['ISPS', 'O', 'ISPS / port security'], ['SEAL', 'O', 'Seal fee'], ['VGM', 'O', 'VGM / weighing'],
+  ['OFR', 'F', 'Ocean freight'], ['BAF', 'F', 'Bunker adjustment (BAF)'], ['EBS', 'F', 'Emergency bunker surcharge'], ['LSS', 'F', 'Low sulphur surcharge'],
+  ['PSS', 'F', 'Peak season surcharge'], ['GRI', 'F', 'General rate increase'], ['CAF', 'F', 'Currency adjustment (CAF)'], ['PCS', 'F', 'Port / canal congestion surcharge'],
+  ['WRS', 'F', 'War risk / emergency surcharge'], ['IMO', 'F', 'Dangerous goods (IMO) surcharge'], ['OOGS', 'F', 'Out-of-gauge surcharge'], ['AMS', 'F', 'AMS / ENS advance filing', 'bl'],
+  ['DTHC', 'D', 'Destination terminal handling'], ['DO', 'D', 'Delivery order / release', 'bl'], ['DEL', 'D', 'Delivery / on-carriage trucking']
+].map(([code, sec, name, per]) => ({ code, sec, name, per: per || 'ctr' }));
+const CHGM = Object.fromEntries(CHG.map(c => [c.code, c]));
+const SEC_L = { O: 'Origin charges', F: 'Freight', D: 'Destination charges' }, SEC_S = { O: 'Origin', F: 'Freight', D: 'Destination' };
+const QUICK = ['BAF', 'LSS', 'PSS', 'EBS', 'OTHC', 'DTHC', 'DOC', 'ISPS', 'SEAL'];
+const MAX_LINES = 20, MAX_COLS = 6;
+const unitOf = eqs => eqs.length && eqs.every(e => e === 'LCL') ? 'Per W/M' : 'Per container';
+const cleanCode = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+/* the freight breakup of a saved rate, grouped by where it is paid (rate detail) */
+function bkView(r) {
+  const unit = r.equipment === 'LCL' ? 'per W/M' : 'per container';
+  const rows = [{ code: 'OFR', desc: 'Ocean freight', sec: 'F', amount: r.ocean }, ...(r.surcharges || []).map(s => ({ ...s, desc: s.desc || CHGM[s.code]?.name || '', sec: s.sec || CHGM[s.code]?.sec || 'F', per: s.per || CHGM[s.code]?.per }))];
+  const secs = ['O', 'F', 'D'].filter(k => rows.some(x => x.sec === k));
+  const body = secs.map(k => { const xs = rows.filter(x => x.sec === k), sub = xs.reduce((a, x) => a + (x.included ? 0 : +x.amount || 0), 0);
+    return `<tr class="bks"><td colspan="3">${SEC_L[k]}</td><td class="n">${secs.length > 1 ? usd(sub) : ''}</td></tr>` + xs.map(x => `<tr><td class="mono">${esc(x.code)}</td><td>${esc(x.desc)}</td><td><span class="sm">${x.per === 'bl' ? 'per B/L' : unit}</span></td><td class="n mono">${x.included ? 'incl.' : usd(x.amount)}</td></tr>`).join(''); }).join('');
+  return `<table class="lt bkv"><tbody>${body}</tbody><tfoot><tr><td colspan="3"><b>All-in</b></td><td class="n"><b class="mono">${usd(r.all_in)}</b></td></tr></tfoot></table>`;
 }
-const surToTxt = list => (list || []).map(s => s.included ? `${s.code} incl` : `${s.code} ${s.amount}`).join(', ');
+let SP = null;
+const spLine = (code, n) => { const c = CHGM[code] || {}; return { code: code || '', desc: c.name || '', sec: c.sec || 'F', per: c.per || 'ctr', v: Array(n).fill('') }; };
+const spNew = () => ({ file: null, preview: '', carrier: '', carrier_other: '', quote_ref: '', valid_from: todayISO(), valid_to: addDays(todayISO(), 7),
+  por: '', pol: '', pod: '', fnd: '', via: '', transit: '', free_o: '', free_d: '', commodity: '', remarks: '',
+  eqs: ['40HC'], lines: [spLine('OFR', 1)], src: 'manual', busy: false });
 function rSpot() { if (!SP) SP = spNew(); renderSpot(); }
-function spAllIn(r) { const o = num(r.ocean); return o > 0 ? o + parseSur(r.sur).filter(s => !s.included).reduce((a, s) => a + s.amount, 0) : null; }
+/* re-draw after the browser has moved focus (Tab), and put the cursor back where it went */
+function spRedraw() {
+  setTimeout(() => {
+    const a = document.activeElement, d = a?.dataset || {};
+    const key = d.spv != null ? `[data-spv="${d.spv}"][data-e="${d.e}"]` : d.spl ? `[data-spl="${d.spl}"][data-i="${d.i}"]` : d.spe != null ? `[data-spe="${d.spe}"]` : a?.id ? '#' + a.id : '';
+    renderSpot(); if (key) $(key)?.focus();
+  }, 0);
+}
+/* subtotals of one container column: { O, F, D, all } — null until the ocean freight is entered */
+function spTot(i) {
+  const o = num(SP.lines[0].v[i]); if (!(o > 0)) return null;
+  const t = { O: 0, F: o, D: 0 }; SP.lines.slice(1).forEach(l => { const a = isIncl(l.v[i]) ? 0 : num(l.v[i]); if (a > 0) t[l.sec] += a; });
+  t.all = t.O + t.F + t.D; return t;
+}
+function spTotals() { SP.eqs.forEach((e, i) => { const t = spTot(i); ['O', 'F', 'D', 'all'].forEach(k => { const c = $(`[data-tot="${k}${i}"]`); if (c) c.textContent = usd(t ? t[k] : null); }); }); }
 function renderSpot() {
   if (view !== 'spot' || !SP) return;
   $('#sp-prev').innerHTML = SP.file ? `<br><b>${esc(SP.file.name)}</b> attached · <a href="#" data-act="sp-unfile">remove</a>${SP.preview ? `<br><img src="${SP.preview}" alt="Attached quote">` : ''}` : '';
-  $('#sp-form').innerHTML = `<h2><span class="num">2</span>Check &amp; save</h2>
-<div class="g g2" style="gap:12px"><label class="f"><span>Carrier</span>${carrierSel('sp-car', SP.carrier)}</label>${SP.carrier === '__other' ? `<label class="f"><span>Carrier name</span><input id="sp-car-o" value="${esc(SP.carrier_other)}"></label>` : `<label class="f"><span>Valid until</span><input type="date" data-sp="valid_to" value="${esc(SP.valid_to)}"></label>`}
-${SP.carrier === '__other' ? `<label class="f"><span>Valid until</span><input type="date" data-sp="valid_to" value="${esc(SP.valid_to)}"></label><span></span>` : ''}
-<label class="f"><span>Origin port (POL)</span><input id="sp-pol" data-sp="pol" value="${esc(SP.pol)}" placeholder="Type to find the port…"></label><label class="f"><span>Destination port (POD)</span><input id="sp-pod" data-sp="pod" value="${esc(SP.pod)}" placeholder="Type to find the port…"></label>
-<label class="f"><span>Transit days</span><input inputmode="numeric" data-sp="transit" value="${esc(SP.transit)}"></label><div class="g g2" style="gap:8px"><label class="f"><span>Free days origin</span><input inputmode="numeric" data-sp="free_o" value="${esc(SP.free_o)}"></label><label class="f"><span>Free days dest.</span><input inputmode="numeric" data-sp="free_d" value="${esc(SP.free_d)}"></label></div></div>
-<table class="lt" style="margin-top:12px"><thead><tr><th style="width:140px">Equipment</th><th class="n" style="width:130px">Ocean freight</th><th>Surcharges (USD)</th><th class="n">All-in</th><th></th></tr></thead><tbody>
-${SP.rows.map((r, i) => `<tr><td><select class="tin" data-spr="eq" data-i="${i}">${EQ.map(e => `<option value="${e}" ${e === r.eq ? 'selected' : ''}>${e}</option>`).join('')}</select></td><td><input class="tin" style="text-align:right" inputmode="decimal" data-spr="ocean" data-i="${i}" value="${esc(r.ocean)}" placeholder="0"></td>
-<td><input class="tin" data-spr="sur" data-i="${i}" value="${esc(r.sur)}" placeholder="e.g. BAF 300, EBS 35, THC incl"></td><td class="n"><b class="mono" data-allin="${i}">${usd(spAllIn(r))}</b></td><td>${SP.rows.length > 1 ? `<button class="btn btn-s btn-g" data-act="sp-del" data-i="${i}" aria-label="Remove">✕</button>` : ''}</td></tr>`).join('')}</tbody></table>
-<button class="btn btn-s" data-act="sp-add" style="margin-top:8px">＋ Add container type</button>
-<label class="f" style="margin-top:12px"><span>Remarks (sailing, conditions)</span><input data-sp="remarks" value="${esc(SP.remarks)}" placeholder="e.g. departure Dec 12 · subject to space"></label>
+  const f = (lbl, inner, opt) => `<label class="f"><span>${lbl}${opt ? ' <i class="optl">optional</i>' : ''}</span>${inner}</label>`;
+  const inp = (k, ph = '', more = '') => `<input data-sp="${k}" id="sp-${k}" value="${esc(SP[k])}" placeholder="${esc(ph)}" ${more}>`;
+  $('#sp-form').innerHTML = `<h2><span class="num">2</span>Carrier, routing &amp; validity</h2>
+<div class="g g2" style="gap:12px">${f('Carrier', carrierSel('sp-car', SP.carrier))}${f('Carrier quote no.', inp('quote_ref', 'Quote / offer ID on the carrier\'s site', 'maxlength="80"'), 1)}
+${SP.carrier === '__other' ? `${f('Carrier name', `<input id="sp-car-o" value="${esc(SP.carrier_other)}">`)}<span></span>` : ''}
+${f('Valid from', `<input type="date" data-sp="valid_from" value="${esc(SP.valid_from)}">`)}${f('Valid until', `<input type="date" data-sp="valid_to" value="${esc(SP.valid_to)}">`)}
+${f('Place of receipt', inp('por', 'Inland point or door — empty when the rate starts at the port'), 1)}${f('Origin port (POL)', inp('pol', 'Type to find the port…'))}
+${f('Destination port (POD)', inp('pod', 'Type to find the port…'))}${f('Final delivery', inp('fnd', 'Inland point or door — empty when the rate ends at the port'), 1)}
+${f('Transshipment via', inp('via', 'Empty for a direct service'), 1)}${f('Transit days', inp('transit', '', 'inputmode="numeric"'))}
+<div class="g g2" style="gap:8px">${f('Free days origin', inp('free_o', '', 'inputmode="numeric"'))}${f('Free days dest.', inp('free_d', '', 'inputmode="numeric"'))}</div>${f('Commodity', inp('commodity', 'e.g. FAK / general cargo', 'maxlength="120"'), 1)}</div>`;
+  const unit = unitOf(SP.eqs), secs = ['O', 'F', 'D'].filter(k => SP.lines.some(l => l.sec === k)), have = new Set(SP.lines.map(l => l.code));
+  const sel = (k, j, opts, cur) => `<select class="tin" data-spl="${k}" data-i="${j}" aria-label="${k === 'sec' ? 'Paid at' : 'Basis'}">${opts.map(([v, t]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const cell = (j, i) => `<td class="n"><input class="tin amt" data-spv="${j}" data-e="${i}" value="${esc(SP.lines[j].v[i])}" placeholder="—" aria-label="${esc((SP.lines[j].code || 'Charge') + ' ' + SP.eqs[i])}"></td>`;
+  $('#sp-bk').innerHTML = `<h2><span class="num">3</span>Freight breakup</h2><p class="hint" style="margin:-4px 0 12px">All amounts in USD, ${unit.toLowerCase()} unless the basis is per B/L. Type <b>incl</b> when the charge is included in the ocean freight. Charges are grouped by where they are paid, so they land under origin, freight or destination in a quotation.</p>
+<div class="tw"><table class="lt bk"><thead><tr><th class="bk-c">Charge</th><th class="bk-s">Paid at</th><th class="bk-s">Basis</th>
+${SP.eqs.map((e, i) => `<th class="n bk-e"><div class="eqh"><select class="tin" data-spe="${i}" aria-label="Container type">${EQ.map(x => `<option value="${x}" ${x === e ? 'selected' : ''}>${x}</option>`).join('')}</select>${SP.eqs.length > 1 ? `<button class="btn btn-s btn-g" data-act="sp-coldel" data-i="${i}" aria-label="Remove ${e}">✕</button>` : ''}</div></th>`).join('')}<th class="bk-x"></th></tr></thead><tbody>
+<tr><td><b class="mono">OFR</b> <span class="sm" style="display:inline">Ocean freight</span></td><td>Freight</td><td>${unit}</td>${SP.eqs.map((e, i) => cell(0, i)).join('')}<td></td></tr>
+${SP.lines.slice(1).map((l, k) => { const j = k + 1; return `<tr><td><div class="bkc"><input class="tin mono" list="sp-codes" data-spl="code" data-i="${j}" value="${esc(l.code)}" placeholder="Code" maxlength="12" aria-label="Charge code"><input class="tin" data-spl="desc" data-i="${j}" value="${esc(l.desc)}" placeholder="Description" maxlength="60" aria-label="Description"></div></td>
+<td>${sel('sec', j, [['O', 'Origin'], ['F', 'Freight'], ['D', 'Destination']], l.sec)}</td><td>${sel('per', j, [['ctr', unit], ['bl', 'Per B/L']], l.per)}</td>${SP.eqs.map((e, i) => cell(j, i)).join('')}<td><button class="btn btn-s btn-g" data-act="sp-linedel" data-i="${j}" aria-label="Remove charge">✕</button></td></tr>`; }).join('')}</tbody>
+<tfoot>${secs.length > 1 ? secs.map(k => `<tr class="bkt"><td colspan="3">${SEC_L[k]}</td>${SP.eqs.map((e, i) => `<td class="n mono" data-tot="${k}${i}"></td>`).join('')}<td></td></tr>`).join('') : ''}
+<tr class="bka"><td colspan="3">All-in</td>${SP.eqs.map((e, i) => `<td class="n"><b class="mono" data-tot="all${i}"></b></td>`).join('')}<td></td></tr></tfoot></table></div>
+<datalist id="sp-codes">${CHG.filter(c => c.code !== 'OFR').map(c => `<option value="${c.code}">${esc(c.name)} — ${SEC_S[c.sec].toLowerCase()}</option>`).join('')}</datalist>
+<div class="tbar" style="margin:10px 0 0"><span class="hint">Add charge</span>${QUICK.filter(c => !have.has(c)).map(c => `<button class="btn btn-s" data-act="sp-addl" data-code="${c}" title="${esc(CHGM[c].name)}">＋ ${c}</button>`).join('')}<button class="btn btn-s" data-act="sp-addl" data-code="">＋ Other charge</button><span class="sp"></span>${SP.eqs.length < MAX_COLS ? '<button class="btn btn-s" data-act="sp-col">＋ Container type</button>' : ''}</div>
+<label class="f" style="margin-top:14px"><span>Remarks (sailing, vessel, conditions)</span><input data-sp="remarks" value="${esc(SP.remarks)}" maxlength="300" placeholder="e.g. vessel MSC Anna 512W, ETD Dec 12 · subject to space and equipment"></label>
 <div class="tbar" style="margin:14px 0 0"><span class="sp"></span><button class="btn" data-act="sp-reset">Clear</button><button class="btn btn-p" data-act="sp-save" ${SP.busy ? 'disabled' : ''}>Save spot rate</button></div>`;
-  ['#sp-pol', '#sp-pod'].forEach(s => LocPick.attach($(s), { kind: 'port', onPick: (it, inp) => { SP[inp.dataset.sp] = LocPick.fmt(it); } }));
+  spTotals();
+  [['#sp-pol', 'port'], ['#sp-pod', 'port'], ['#sp-via', 'port'], ['#sp-por', 'any'], ['#sp-fnd', 'any']].forEach(([s, kind]) => LocPick.attach($(s), { kind, onPick: (it, inp) => { SP[inp.dataset.sp] = LocPick.fmt(it); } }));
 }
 async function spFile(file) {
   if (!file) return;
@@ -589,13 +642,33 @@ async function spAI() {
     const car = carrierOf(SP.carrier, SP.carrier_other), payload = { kind: 'spot', text, carrier: car?.name || '', today: todayISO() };
     if (SP.file) payload.file = { media_type: SP.file.type || 'application/pdf', data: await readB64(SP.file) };
     const j = await ai('rate_extract', payload), rs = (j.rates || []).filter(r => str(r.pol) && str(r.pod));
-    if (!rs.length) throw new Error('No rate found in the quote — fill in step 2 by hand');
+    if (!rs.length) throw new Error('No rate found in the quote — fill in steps 2 and 3 by hand');
     const lane = r => str(r.pol) + '>' + str(r.pod), first = rs.filter(r => lane(r) === lane(rs[0])), others = new Set(rs.map(lane)).size - 1;
-    const r0 = first[0], m = j.meta || {};
+    const r0 = first[0], m = j.meta || {}, eqOf = r => normEq(r.equipment) || '40HC';
     if (!SP.carrier && (m.carrier || payload.carrier)) { SP.carrier = matchCarrier(m.carrier) || (m.carrier ? '__other' : ''); if (SP.carrier === '__other') SP.carrier_other = str(m.carrier).slice(0, 80); }
-    SP.valid_to = toISO(r0.valid_to) || toISO(m.valid_to) || SP.valid_to; SP.transit = int(r0.transit_days) || ''; SP.free_o = int(r0.free_days_origin) || ''; SP.free_d = int(r0.free_days_dest) || '';
-    SP.remarks = str([r0.remarks, r0.commodity && 'Commodity: ' + r0.commodity].filter(Boolean).join(' · ')).slice(0, 300);
-    SP.rows = first.map(r => ({ eq: normEq(r.equipment) || '40HC', ocean: num(r.rate) || '', sur: surToTxt((r.surcharges || []).map(s => ({ code: str(s.code).toUpperCase(), amount: num(s.amount) || 0, included: !!s.included })).filter(s => s.code && (s.amount > 0 || s.included))) }));
+    SP.quote_ref = str(m.contract_no).slice(0, 80) || SP.quote_ref;
+    SP.valid_from = toISO(r0.valid_from) || toISO(m.valid_from) || SP.valid_from; SP.valid_to = toISO(r0.valid_to) || toISO(m.valid_to) || SP.valid_to;
+    SP.transit = int(r0.transit_days) || ''; SP.free_o = int(r0.free_days_origin) || ''; SP.free_d = int(r0.free_days_dest) || '';
+    SP.por = str(r0.place_of_receipt).slice(0, 80); SP.fnd = str(r0.final_destination).slice(0, 80); SP.via = str(r0.via).slice(0, 80);
+    SP.commodity = str(r0.commodity).slice(0, 120); SP.remarks = str(r0.remarks).slice(0, 300);
+    /* the breakup: one column per container type, one row per charge code */
+    SP.eqs = [...new Set(first.map(eqOf))].slice(0, MAX_COLS);
+    SP.lines = [spLine('OFR', SP.eqs.length)];
+    for (const r of first) {
+      const i = SP.eqs.indexOf(eqOf(r)); if (i < 0) continue;
+      if (num(r.rate) > 0 && !SP.lines[0].v[i]) SP.lines[0].v[i] = String(num(r.rate));
+      for (const s of r.surcharges || []) {
+        const code = cleanCode(s.code); if (!/^[A-Z][A-Z0-9]/.test(code) || code === 'OFR') continue;
+        let l = SP.lines.find(x => x.code === code);
+        if (!l) {
+          if (SP.lines.length > MAX_LINES) continue;
+          l = spLine(code, SP.eqs.length);
+          if (!CHGM[code]) { l.desc = str(s.name).slice(0, 60); l.sec = { origin: 'O', destination: 'D' }[String(s.where || '').toLowerCase()] || 'F'; l.per = /^(bl|b\/l|bill|shipment)/i.test(String(s.per || '')) ? 'bl' : 'ctr'; }
+          SP.lines.push(l);
+        }
+        if (s.included) l.v[i] = 'incl'; else if (num(s.amount) > 0) l.v[i] = String(num(s.amount));
+      }
+    }
     SP.src = SP.file ? (/^image\//.test(SP.file.type) ? 'image' : 'pdf') : 'text';
     const res = (await api('POST', '/rates/resolve-ports', { names: [str(r0.pol), str(r0.pod)] })).ports;
     const lbl = n => res[n]?.pick ? res[n].label : n;
@@ -609,15 +682,25 @@ async function spSave() {
   const car = carrierOf(SP.carrier, SP.carrier_other); if (!car) return toast('Choose the carrier', 'err');
   const pol = portOf(SP.pol), pod = portOf(SP.pod);
   if (!pol?.code || pol.country || !pod?.code || pod.country) return toast('Pick the origin and destination ports from the list', 'err');
-  const rows = SP.rows.filter(r => num(r.ocean) > 0); if (!rows.length) return toast('Enter the ocean freight', 'err');
   if (!SP.valid_to || SP.valid_to < todayISO()) return toast('"Valid until" must be today or later', 'err');
+  if (SP.valid_from && SP.valid_from > SP.valid_to) return toast('"Valid from" is after "Valid until"', 'err');
+  const ofr = SP.lines[0], cols = SP.eqs.map((e, i) => i).filter(i => num(ofr.v[i]) > 0);
+  if (!cols.length) return toast('Enter the ocean freight (OFR) for at least one container type', 'err');
+  const used = SP.lines.slice(1).filter(l => l.v.some(x => str(x)));
+  const noCode = used.find(l => !/^[A-Z][A-Z0-9]{1,11}$/.test(l.code)); if (noCode) return toast('Give every charge a code of 2–12 letters, e.g. BAF', 'err');
+  const dup = used.map(l => l.code).find((c, k, a) => a.indexOf(c) !== k); if (dup) return toast(`${dup} is listed twice — keep one row per charge`, 'err');
+  for (const [j, l] of SP.lines.entries()) for (const i of SP.eqs.keys()) { const x = str(l.v[i]); if (x && num(x) == null && !(j && isIncl(x))) return toast(`${l.code || 'Charge'} · ${SP.eqs[i]}: enter an amount${j ? ' or "incl"' : ''}`, 'err'); }
+  const place = (v, port) => { const s = str(v).slice(0, 80); const p = portOf(s); return !s || (p?.code && p.code === port.code) ? '' : s; };   // the port itself is not an inland point
   SP.busy = true; renderSpot();
   try {
-    await api('POST', '/rates/sheets', { kind: 'spot', carrier: car.id, carrier_name: car.name, valid_from: todayISO(), valid_to: SP.valid_to, source: SP.src, file_name: SP.file?.name || '',
-      rates: rows.map(r => ({ pol: pol.code, pol_name: pol.label || pol.code, pod: pod.code, pod_name: pod.label || pod.code, equipment: r.eq, ocean: num(r.ocean), surcharges: parseSur(r.sur),
-        transit_days: int(SP.transit), free_days_origin: int(SP.free_o), free_days_dest: int(SP.free_d), remarks: SP.remarks })) });
+    const rates = cols.map(i => ({ pol: pol.code, pol_name: pol.label || pol.code, pod: pod.code, pod_name: pod.label || pod.code, place_of_receipt: place(SP.por, pol), final_destination: place(SP.fnd, pod),
+      via: str(SP.via).slice(0, 80), equipment: SP.eqs[i], ocean: num(ofr.v[i]),
+      surcharges: used.map(l => { const x = str(l.v[i]), b = { code: l.code, desc: str(l.desc).slice(0, 60), sec: l.sec, ...(l.per === 'bl' ? { per: 'bl' } : {}) };
+        return isIncl(x) ? { ...b, amount: 0, included: true } : num(x) > 0 ? { ...b, amount: num(x), included: false } : null; }).filter(Boolean),
+      transit_days: int(SP.transit), free_days_origin: int(SP.free_o), free_days_dest: int(SP.free_d), commodity: str(SP.commodity).slice(0, 120), valid_from: SP.valid_from || null, remarks: str(SP.remarks).slice(0, 300) }));
+    await api('POST', '/rates/sheets', { kind: 'spot', carrier: car.id, carrier_name: car.name, contract_no: str(SP.quote_ref).slice(0, 80), valid_from: SP.valid_from || todayISO(), valid_to: SP.valid_to, source: SP.src, file_name: SP.file?.name || '', rates });
     toast(`Spot rate saved — ${car.name} ${pol.code} → ${pod.code}. Everyone can find it in Search now.`, 'ok');
-    $('#s-pol').value = SP.pol; $('#s-pod').value = SP.pod; $('#s-por').value = $('#s-fnd').value = ''; $('#s-eq').value = rows[0].eq; $('#sp-text').value = '';
+    $('#s-pol').value = SP.pol; $('#s-pod').value = SP.pod; $('#s-por').value = rates[0].place_of_receipt; $('#s-fnd').value = rates[0].final_destination; $('#s-eq').value = SP.eqs[cols[0]]; $('#sp-text').value = '';
     SP = null; show('search'); doSearch();
   } catch (e) { SP.busy = false; toast(e.message, 'err'); renderSpot(); }
 }
@@ -643,8 +726,15 @@ document.addEventListener('click', e => {
     'u-review': () => { if (U.ports.some(p => !p.chosen)) toast('Rates on ports still to choose are left out — you can save the rest now', ''); U.step = 4; renderUpload(); $('#u-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
     'u-save': uSave,
     'sp-ai': spAI, 'sp-save': spSave,
-    'sp-add': () => { SP.rows.push({ eq: '20GP', ocean: '', sur: SP.rows[0]?.sur || '' }); renderSpot(); },
-    'sp-del': () => { SP.rows.splice(+a.dataset.i, 1); renderSpot(); },
+    'sp-addl': () => {
+      if (SP.lines.length > MAX_LINES) return toast(`At most ${MAX_LINES} charges besides the ocean freight`, 'err');
+      SP.lines.push(spLine(a.dataset.code, SP.eqs.length)); renderSpot();
+      $(`[data-spl="code"][data-i="${SP.lines.length - 1}"]`)?.[a.dataset.code ? 'blur' : 'focus']();
+      if (a.dataset.code) $(`[data-spv="${SP.lines.length - 1}"][data-e="0"]`)?.focus();
+    },
+    'sp-linedel': () => { SP.lines.splice(+a.dataset.i, 1); renderSpot(); },
+    'sp-col': () => { const e = EQ.find(x => x !== 'LCL' && !SP.eqs.includes(x)); if (!e || SP.eqs.length >= MAX_COLS) return; SP.eqs.push(e); SP.lines.forEach(l => l.v.push('')); renderSpot(); },
+    'sp-coldel': () => { const i = +a.dataset.i; SP.eqs.splice(i, 1); SP.lines.forEach(l => l.v.splice(i, 1)); renderSpot(); },
     'sp-reset': () => { SP = spNew(); $('#sp-text').value = ''; renderSpot(); },
     'sp-unfile': () => { SP.file = null; SP.preview = ''; $('#sp-file').value = ''; renderSpot(); }
   }[act] || (() => {}))();
@@ -665,7 +755,12 @@ document.addEventListener('change', e => {
   if (t.dataset.port != null) { const p = U.ports[+t.dataset.port], m = [...p.matches, { code: p.chosen, label: p.label }].find(x => x.code === t.value); p.chosen = t.value; p.label = m ? m.label : ''; p.changed = p.chosen !== p.pick; return renderUpload(); }
   if (t.id === 'sp-file') return spFile(t.files[0]);
   if (t.id === 'sp-car') { SP.carrier = t.value; return renderSpot(); }
-  if (t.dataset.spr === 'eq') { SP.rows[+t.dataset.i].eq = t.value; return; }
+  if (t.dataset.spe != null && SP) { const i = +t.dataset.spe; if (SP.eqs.some((x, k) => x === t.value && k !== i)) { const v = t.value; t.value = SP.eqs[i]; return toast(`${v} already has a column`, 'err'); } SP.eqs[i] = t.value; return spRedraw(); }
+  if (t.dataset.spl && SP) {
+    const l = SP.lines[+t.dataset.i]; if (!l) return;
+    if (t.dataset.spl === 'code') { l.code = cleanCode(t.value); const c = CHGM[l.code]; if (c) { l.desc = c.name; l.sec = c.sec; l.per = c.per; } return spRedraw(); }
+    if (t.dataset.spl === 'sec' || t.dataset.spl === 'per') { l[t.dataset.spl] = t.value; return spRedraw(); }
+  }
   if (t.id === 'e-days') return rExpiring();
   if (t.id === 'l-st') return rLibrary();
 });
@@ -675,7 +770,9 @@ document.addEventListener('input', e => {
   if (t.id === 'u-car-o') { U.carrier_other = t.value; return; }
   if (t.id === 'sp-car-o') { SP.carrier_other = t.value; return; }
   if (t.dataset.sp && SP) { SP[t.dataset.sp] = t.value; return; }
-  if (t.dataset.spr && SP) { const r = SP.rows[+t.dataset.i]; r[t.dataset.spr] = t.value; const c = $(`[data-allin="${t.dataset.i}"]`); if (c) c.textContent = usd(spAllIn(r)); return; }
+  if (t.dataset.spv != null && SP) { SP.lines[+t.dataset.spv].v[+t.dataset.e] = t.value; return spTotals(); }
+  if (t.dataset.spl === 'code' && SP) { SP.lines[+t.dataset.i].code = cleanCode(t.value); return; }
+  if (t.dataset.spl === 'desc' && SP) { SP.lines[+t.dataset.i].desc = t.value; return; }
   if (t.id === 'l-q') { clearTimeout(libT); libT = setTimeout(rLibrary, 250); }
 });
 document.addEventListener('submit', e => { if (e.target.id === 's-form') { e.preventDefault(); doSearch(); } else if (e.target.id === 'h-form') { e.preventDefault(); doHistory(); } });

@@ -36,7 +36,7 @@ nav = f'''<nav class="nav"><div class="grp">Rate Search &amp; History</div>
 <a href="#spot" data-v="spot">{I['spot']}Save a spot rate</a></nav>'''
 
 EXTRA = '''
-.layout{grid-template-columns:210px minmax(0,1fr)}.aside{display:none}.brandlogo{height:40px}
+.layout{grid-template-columns:210px minmax(0,1fr)}.aside{display:none}@media(max-width:860px){.layout{grid-template-columns:1fr}}.brandlogo{height:40px}
 .modtag{font-size:10.5px;line-height:1.25;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);border-left:1px solid var(--border);padding-left:10px}
 .who{display:flex;flex-direction:column;line-height:1.2;text-align:right}.who small{color:var(--muted);font-size:11.5px}
 .nav .cnt:empty{display:none}.nav .cnt.warn{background:#FFFAEB;color:var(--warn)}
@@ -59,6 +59,12 @@ tr.best td{background:#F6FEF9}tr.best .allin{color:var(--ok)}tr.exp td{opacity:.
 .ok-t{color:var(--ok);font-weight:600}.warn-t{color:var(--warn);font-weight:600}.bad-t{color:var(--danger);font-weight:600}
 .carriers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.cl{display:flex;align-items:center;justify-content:space-between;gap:6px;border:1px solid var(--border);border-radius:8px;padding:9px 11px;background:#fff;font-weight:600;font-size:13px;text-decoration:none;color:var(--text)}.cl span{color:var(--accent);font-size:12px}.cl:hover{border-color:var(--accent)}
 .paste{min-height:150px!important;font-family:var(--mono);font-size:12px}
+table.lt.bk{table-layout:auto;min-width:0}table.lt.bkv{min-width:0}.bk td{padding:6px}.bk th.bk-c{min-width:300px}.bk th.bk-s{width:140px}.bk th.bk-e{width:132px;min-width:118px}.bk th.bk-x{width:40px}
+.bk .bkc{display:flex;gap:6px}.bk .bkc input:first-child{width:86px;flex:none}.bk input.amt{text-align:right}.bk .eqh{display:flex;gap:4px;align-items:center;justify-content:flex-end}.bk .eqh select{width:92px}
+.bk tfoot td{border-top:1px solid var(--border);color:var(--muted);font-size:13px}.bk tfoot tr.bka td{color:var(--text);font-weight:700;font-size:14px;border-top:2px solid var(--border)}
+.bkv{margin:2px 0}.bkv td{padding:4px 8px;font-size:13px}.bkv tr.bks td{background:#F7F9FC;font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.03em}.bkv tfoot td{border-top:2px solid var(--border)}
+@media(max-width:860px){.bk th.bk-c{min-width:190px}.bk th.bk-s{width:112px}.bk .bkc input:first-child{width:68px}.kv2{grid-template-columns:110px minmax(0,1fr)}}
+label.f i.optl{font-style:normal;font-weight:400;color:var(--muted);text-transform:none;letter-spacing:0}
 .g2c{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}.g2c.up{grid-template-columns:minmax(320px,1fr) 1.7fr}@media(max-width:1000px){.g2c,.g2c.up{grid-template-columns:1fr}}
 table.lt{width:100%;border-collapse:collapse}.lt .pill{white-space:nowrap}.lt td{padding:8px;vertical-align:middle}.lt th{white-space:nowrap}.lt td.n,.lt th.n{text-align:right}
 .lt select.tin,.lt input.tin{text-align:left;width:100%}.scroll{max-height:460px;overflow:auto}
@@ -69,7 +75,7 @@ table.lt{width:100%;border-collapse:collapse}.lt .pill{white-space:nowrap}.lt td
 .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--text);margin:0 0 8px}.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:10px;height:10px;border-radius:50%}
 .hit{fill:transparent;cursor:pointer}.hit:focus{outline:none}.hit:focus+circle,.hit:hover+circle{stroke:#101828;stroke-width:2}
 .dlg{width:min(980px,100%)}.dlg-b{max-height:70vh;overflow:auto}.rowsur{display:flex;gap:6px;flex-wrap:wrap}
-.kv2{display:grid;grid-template-columns:170px 1fr;gap:6px 14px;font-size:13px}.kv2 span{color:var(--muted)}
+.kv2{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 14px;font-size:13px}.kv2 span{color:var(--muted)}
 '''
 
 v_search = f'''<section class="view" data-view="search">
@@ -117,8 +123,9 @@ v_spot = '''<section class="view" data-view="spot" hidden>
 <label class="drop" id="sp-drop"><input type="file" id="sp-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,application/pdf,image/*"><b>Paste a screenshot (Ctrl+V)</b> or drop a PDF / image here<br><span class="hint">or click to choose a file · up to 4 MB</span><span id="sp-prev"></span></label>
 <label class="f" style="margin-top:12px"><span>…or paste the quote text</span><textarea class="tin paste" id="sp-text" placeholder="Copy the rate from the carrier's page or email and paste it here"></textarea></label>
 <div class="tbar" style="margin:12px 0 0"><span class="sp"></span><button class="btn btn-p" data-act="sp-ai">✦ Read with AI</button></div>
-<p class="hint" style="margin-bottom:0">No AI, or a quick rate by phone? Fill in step 2 by hand — same result.</p></section>
-<section class="card" id="sp-form"></section></div></section>'''
+<p class="hint" style="margin-bottom:0">No AI, or a quick rate by phone? Fill in steps 2 and 3 by hand — same result.</p></section>
+<section class="card" id="sp-form"></section></div>
+<section class="card" id="sp-bk" style="margin-top:16px"></section></section>'''
 
 page = f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rate Search &amp; History — MGL Operations</title><link rel="icon" type="image/png" href="data:image/png;base64,{ICON}">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">

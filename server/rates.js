@@ -44,7 +44,12 @@ function cleanRate(r, sheet) {
   if (!CODE.test(pol) || !CODE.test(pod)) return 'origin and destination must be UN/LOCODE port codes';
   if (!EQUIP.includes(eq)) return `unknown equipment "${String(r.equipment || '').slice(0, 12)}"`;
   const ocean = money(r.ocean); if (ocean == null) return 'ocean freight must be a USD amount';
-  const sur = (Array.isArray(r.surcharges) ? r.surcharges : []).slice(0, 20).map(s => ({ code: (txt(s?.code, 12) || 'OTH').toUpperCase(), amount: money(s?.amount) || 0, included: !!s?.included })).filter(s => s.amount > 0 || s.included);
+  /* the freight breakup: code, amount or "included", and optionally its description, where it is paid (O / F / D) and per B/L */
+  const sur = (Array.isArray(r.surcharges) ? r.surcharges : []).slice(0, 20).map(s => {
+    const o = { code: (txt(s?.code, 12) || 'OTH').toUpperCase(), amount: money(s?.amount) || 0, included: !!s?.included }, d = txt(s?.desc ?? s?.name, 60);
+    if (d) o.desc = d; if (['O', 'F', 'D'].includes(s?.sec)) o.sec = s.sec; if (s?.per === 'bl') o.per = 'bl';
+    return o;
+  }).filter(s => s.amount > 0 || s.included);
   const allIn = Math.round((ocean + sur.filter(s => !s.included).reduce((a, s) => a + s.amount, 0)) * 100) / 100;
   const from = date(r.valid_from) || sheet.valid_from, to = date(r.valid_to) || sheet.valid_to;
   if (from && to && from > to) return '"valid from" is after "valid to"';
