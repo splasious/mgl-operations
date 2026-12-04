@@ -809,6 +809,8 @@ app.ready = () => READY || (READY = (async () => {
   const golive = require('./golive');
   const live = await golive.run(pool).catch(e => { console.error('Go-live:', e.message); return null; });
   if (live) console.log('Go-live done:', JSON.stringify({ backup: live.backup, deleted: live.deleted, users_off: live.users_off.length, teams_off: live.teams_off, created: live.created.length, updated: live.updated.length }));
+  const fp = await golive.firstPassword(pool).catch(e => { console.error('First password:', e.message); return null; });
+  if (fp) console.log(`First password set for ${fp.accounts.length} account(s) that had not signed in yet — each must choose their own at first sign-in`);
   const demo = process.env.DEMO_SEED === '1' && !(await golive.done(pool).catch(() => true));   // after go-live demo data is never created again
   if (demo) await require('./demo-seed').seed(app, pool).catch(e => console.error('Demo data:', e.message));
   if (demo) await require('./demo-seed').seedBulk(app, pool).catch(e => console.error('Demo data (bulk):', e.message));

@@ -107,4 +107,34 @@ async function dataEpoch(pool) {
   return epoch.v;
 }
 
-module.exports = { run, done, dataEpoch, PEOPLE, TEAMS };
+/* One common starting password for the go-live accounts (December 2026, asked for by MGL for the testing phase).
+ * The value comes from the server setting INITIAL_PASSWORD, never from the code. Runs once (marker first_password_v1) and only
+ * touches go-live accounts that have never signed in; each person must choose their own password at first sign-in
+ * (must_change), so the common password stops working for an account as soon as its owner has signed in. */
+const FIRST_PW = 'first_password_v1';
+async function firstPassword(pool) {
+  const pw = String(process.env.INITIAL_PASSWORD || '');
+  if (!pw) return null;
+  if (pw.length < 8) { console.error('INITIAL_PASSWORD is too short (8+ characters) — not applied'); return null; }
+  if ((await pool.sys('SELECT 1 FROM mgl.app_setting WHERE key = $1', [FIRST_PW])).rowCount) return null;
+  const { ALS, hashPw } = require('./auth');
+  const c = await ALS.exit(() => pool.connect());
+  try {
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock(7342011)');
+    if ((await c.query('SELECT 1 FROM mgl.app_setting WHERE key = $1', [FIRST_PW])).rowCount) { await c.query('ROLLBACK'); return null; }
+    const set = [];
+    for (const [, email] of PEOPLE) {   // own salt per account
+      const r = await c.query(`UPDATE mgl.app_user SET pass_hash = $2, must_change = true, failed_logins = 0, locked_until = NULL, updated_at = now()
+        WHERE lower(email) = $1 AND active AND last_login IS NULL RETURNING email`, [email, await hashPw(pw)]);
+      if (r.rowCount) set.push(email);
+    }
+    const out = { at: new Date().toISOString(), accounts: set };   // never the password itself
+    await c.query('INSERT INTO mgl.app_setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [FIRST_PW, JSON.stringify(out)]);
+    await c.query('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', ['FIRST_PASSWORD_SET', JSON.stringify(out), 'go-live']);
+    await c.query('COMMIT');
+    return out;
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+}
+
+module.exports = { run, done, dataEpoch, firstPassword, PEOPLE, TEAMS };
