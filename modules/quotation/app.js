@@ -111,7 +111,7 @@ const DEF_TERMS = [
   'All services are provided subject to our standard terms and conditions of service, available on request.'
 ];
 const DEF_S = { prefix: 'MGL', nextSeq: 1, digits: '5', resetYearly: true, lastYear: null,
-  company: { name: 'Miami Global Lines', addr: 'Miami, Florida, USA', phone: '', email: '', web: '', lic: '', bank: '' },
+  company: { name: 'Miami Global Lines', addr: '140 Ethel Rd West, Unit S&T\nPiscataway, NJ, 08854, USA', phone: '', email: '', web: 'www.miamigloballines.com', lic: '', bank: '' },
   marginTarget: 12, validity: { FCL: 14, LCL: 14, OOG: 14, BB: 21, RORO: 14, AIR: 7, TRUCK: 7 }, base: 'USD',
   fx: { USD: 1, EUR: 1.08, GBP: 1.27, AED: 0.2723, INR: 0.0119, CNY: 0.138, CAD: 0.72, MXN: 0.05 },
   qb: { env: 'sandbox', realm: '', endpoint: '', key: '', defItem: 'Freight Services', map: {} }, ai: { endpoint: '', key: '' },
@@ -124,6 +124,11 @@ let FILES = LS.get('mgl_files', {});
 let R = null, view = 'quote', saveT, sortK = 'ref', sortD = -1;
 let VERS = LS.get('mgl_versions', {}), PENDING = new Set(LS.get('mgl_pending', [])), online = null, flushing = false, flushT;
 const saveS = () => LS.set('mgl_settings', S);
+const addrLines = a => String(a || '').split(/\r?\n/).map(z => z.trim()).filter(Boolean);
+const webUrl = w => /^https?:\/\//i.test(w) ? w : 'https://' + String(w).trim().replace(/^\/+/, '');
+// The first default address ("Miami, Florida, USA") was a placeholder: settings that still hold it move to the office address and website.
+function upgradeCompany(s) { const c = s.company || (s.company = {}); if (String(c.addr || '').trim() !== 'Miami, Florida, USA') return false; c.addr = DEF_S.company.addr; if (!c.web) c.web = DEF_S.company.web; return true; }
+if (upgradeCompany(S)) saveS();
 
 function refFor(n, d = new Date()) {
   return `${(S.prefix || 'MGL').trim().toUpperCase()}-${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}-${String(n).padStart(+S.digits || 5, '0')}`;
@@ -524,14 +529,15 @@ function validateQuote() {
 function docHTML(type = 'quote', rec = R) {
   const q = rec.quote, c = rec.client, co = S.company, qc = q.currency, t = totals(rec), x = metrics(rec), air = q.mode === 'AIR';
   const logo = $('.brandlogo')?.src || '';
-  const head = `<div class="lh"><div class="brand">${logo ? `<img src="${logo}" alt="${esc(co.name)}">` : `<h2>${esc(co.name)}</h2>`}<div>${esc(co.addr)}</div><div>${esc([co.phone, co.email, co.web].filter(Boolean).join(' · '))}</div>${co.lic ? `<div style="font-size:11px;color:#667085">${esc(co.lic)}</div>` : ''}</div>
+  const head = `<div class="lh"><div class="brand">${logo ? `<img src="${logo}" alt="${esc(co.name)}">` : `<h2>${esc(co.name)}</h2>`}${addrLines(co.addr).length ? `<div>${addrLines(co.addr).map(esc).join('<br>')}</div>` : ''}${co.phone || co.email ? `<div>${esc([co.phone, co.email].filter(Boolean).join(' · '))}</div>` : ''}${co.web ? `<div><a href="${esc(webUrl(co.web))}" target="_blank" rel="noopener">${esc(co.web)}</a></div>` : ''}${co.lic ? `<div style="font-size:11px;color:#667085">${esc(co.lic)}</div>` : ''}</div>
 <div class="t"><h3>FREIGHT QUOTATION</h3><div class="mono"><b>${qno(rec)}</b></div><div>MGL Ref: <span class="mono">${esc(rec.ref)}</span></div><div>Date: ${fmtD(q.date)}</div><div><b>Valid until: ${fmtD(q.valid)}</b></div></div></div>`;
   const parties = `<div class="two"><div class="box"><h4>Prepared for</h4><b>${esc(c.company || '')}</b><br>${esc(c.contact || '')}${c.contact ? '<br>' : ''}${esc(c.addr || '').replace(/\n/g, '<br>')}<br>${esc(c.email || '')} ${esc(c.phone || '')}</div>
 <div class="box"><h4>Shipment</h4><b>${esc(modeName(q))}</b> · ${esc(q.scope || '')}${q.incoterm ? ` · ${esc(q.incoterm)} ${esc(q.inco_place || '')}` : ''}<br>${esc(q.commodity || '')}${q.hs ? ` (HS ${esc(q.hs)})` : ''}${q.dg ? ` · <b>DG</b> class ${esc(q.imo || '?')} ${esc(q.un || '')}` : ''}<br>${esc(eqSummary(rec))}${x.kg ? ` · ${x.kg.toLocaleString()} kg` : ''}${x.cbm ? ` · ${x.cbm} CBM` : ''}</div></div>`;
   const kv = (k, v) => v ? `<div><small>${k}</small>${esc(v)}</div>` : '';
+  const pad4 = h => h + '<div></div>'.repeat((4 - (h.match(/<div><small>/g) || []).length % 4) % 4);   // full rows, so the grid stays rectangular
   const LL = LB(q), tr = isTruck(q);
   const MB = quoteBlocks(q), byCarrier = MB.length > 1 || MB.some(b => b.sailings.length);   // carrier details then print inside each carrier block
-  const route = `<div class="kv">${kv(LL.receipt, q.receipt)}${kv(LL.pol, q.pol)}${kv(LL.pod, q.pod)}${kv(LL.delivery, q.delivery)}${tr ? kv('Distance', q.miles && q.miles + ' miles') + kv('Extra stops', q.via) : ''}${byCarrier ? '' : `${kv(LL.carrier, q.carrier)}${tr ? '' : kv('Routing', q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing)}${kv('Transit time', q.transit && q.transit + ' days (est.)')}${tr ? '' : kv('Frequency', q.frequency)}${kv(tr ? 'Free loading time' : 'Free time origin', q.free_o && q.free_o + ' ' + LL.fu)}${kv(tr ? 'Free unloading time' : 'Free time destination', q.free_d && q.free_d + ' ' + LL.fu)}`}${kv(tr ? 'Pick-up date' : 'Cargo ready', fmtD(q.ready))}${kv('Rate type', q.rate_type)}</div>`;
+  const route = `<div class="kv">${pad4(`${kv(LL.receipt, q.receipt)}${kv(LL.pol, q.pol)}${kv(LL.pod, q.pod)}${kv(LL.delivery, q.delivery)}${tr ? kv('Distance', q.miles && q.miles + ' miles') + kv('Extra stops', q.via) : ''}${byCarrier ? '' : `${kv(LL.carrier, q.carrier)}${tr ? '' : kv('Routing', q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing)}${kv('Transit time', q.transit && q.transit + ' days (est.)')}${tr ? '' : kv('Frequency', q.frequency)}${kv(tr ? 'Free loading time' : 'Free time origin', q.free_o && q.free_o + ' ' + LL.fu)}${kv(tr ? 'Free unloading time' : 'Free time destination', q.free_d && q.free_d + ' ' + LL.fu)}`}${kv(tr ? 'Pick-up date' : 'Cargo ready', fmtD(q.ready))}${kv('Rate type', q.rate_type)}`)}</div>`;
   const airS = q.mode === 'AIR';
   const chgTable = (arr, title) => { const tt = totalsOf(arr, rec); let rows = '';
     for (const s of ['O', 'F', 'D']) {
@@ -543,7 +549,7 @@ function docHTML(type = 'quote', rec = R) {
   const BL = quoteBlocks(q), multi = BL.length > 1 || BL.some(b => b.sailings.length);
   const schedTable = b => b.sailings.length ? `<div style="font-weight:600;margin:8px 0 4px;color:#475467">${airS ? 'Flight schedule' : 'Sailing schedule'} — ${esc(b.carrier || '')}</div><table class="sched"><thead><tr><th>${airS ? 'Flight' : 'Vessel / voyage'}</th><th>Cut-off</th><th>ETD</th><th>ETA</th><th class="n">Transit</th></tr></thead><tbody>${b.sailings.map(sl => `<tr><td>${esc([sl.vessel, sl.voyage].filter(Boolean).join(' / ') || '—')}</td><td>${esc(fmtD(sl.cutoff) || '')}</td><td>${esc(fmtD(sl.etd) || '')}</td><td>${esc(fmtD(sl.eta) || '')}</td><td class="n">${sailDays(sl) != null ? sailDays(sl) + ' days' : ''}</td></tr>`).join('')}</tbody></table>` : '';
   const charges = !multi ? chgTable(q.charges, '') : BL.map(b => { const tt = b.arr ? totalsOf(b.arr, rec) : null;
-    return `<div style="margin:14px 0 6px;padding:8px 12px;border-radius:6px;background:${b.main ? '#005AAA' : '#0F1E3D'};color:#fff;display:flex;justify-content:space-between;gap:12px;font-weight:700"><span>${esc(blockTitle(b))}</span><span>${tt && tt.sell ? 'Total ' + money(tt.sell, qc) : 'Rate on request'}</span></div><div class="kv" style="grid-template-columns:repeat(4,1fr);margin:4px 0 8px">${blockFields(q, b).map(([l, v]) => `<div><small>${esc(l)}</small>${esc(v)}</div>`).join('')}</div>${tt && tt.sell ? chgTable(b.arr, '') : ''}${schedTable(b)}`; }).join('');
+    return `<div style="margin:14px 0 6px;padding:8px 12px;border-radius:6px;background:${b.main ? '#005AAA' : '#0F1E3D'};color:#fff;display:flex;justify-content:space-between;gap:12px;font-weight:700"><span>${esc(blockTitle(b))}</span><span>${tt && tt.sell ? 'Total ' + money(tt.sell, qc) : 'Rate on request'}</span></div><div class="kv" style="margin:4px 0 8px">${pad4(blockFields(q, b).map(([l, v]) => `<div><small>${esc(l)}</small>${esc(v)}</div>`).join(''))}</div>${tt && tt.sell ? chgTable(b.arr, '') : ''}${schedTable(b)}`; }).join('');
   const terms = (q.terms || []).filter(x => x.on && x.t.trim());
   return `<div class="qdoc">${head}${parties}${route}${charges}
 ${q.notes ? `<div class="box" style="margin-bottom:12px"><h4>Notes</h4>${esc(q.notes).replace(/\n/g, '<br>')}</div>` : ''}
@@ -589,7 +595,7 @@ function buildPDF(rec = R) {
   const doc = new jsPDF({ unit: 'pt', format: S.paper === 'a4' ? 'a4' : 'letter', compress: true });
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40;
   const q = rec.quote, c = rec.client, co = S.company, qc = q.currency, t = totals(rec), x = metrics(rec), air = q.mode === 'AIR';
-  const BLUE = [0, 90, 170], NAVY = [15, 30, 61], GREY = [102, 112, 133], LINE = [222, 226, 233], SOFT = [242, 246, 251];
+  const BLUE = [0, 90, 170], NAVY = [15, 30, 61], GREY = [102, 112, 133], LINE = [222, 226, 233], SOFT = [242, 246, 251], GRID = [208, 213, 221];
   doc.setProperties({ title: `Freight Quotation ${qno(rec)}`, subject: `${lane(rec)} — ${modeName(q)}`, author: co.name, creator: 'MGL Freight Quotation' });
   const T = (str, X, Y, o = {}) => doc.text(pdfTxt(str), X, Y, o);
   const font = (st = 'normal', sz = 9, col = NAVY) => { doc.setFont('helvetica', st); doc.setFontSize(sz); doc.setTextColor(...col); };
@@ -598,8 +604,12 @@ function buildPDF(rec = R) {
   // --- letterhead
   const logo = $('.brandlogo')?.src;
   if (logo) { try { doc.addImage(logo, 'PNG', M, M - 8, 150, 52); } catch (e) { font('bold', 18); T(co.name, M, M + 20); } } else { font('bold', 18); T(co.name, M, M + 20); }
-  font('normal', 8.5, GREY); let ly = M + 58;
-  [co.addr, [co.phone, co.email, co.web].filter(Boolean).join('  |  '), co.lic].filter(Boolean).forEach(l => { doc.splitTextToSize(pdfTxt(l), 260).forEach(p => { T(p, M, ly); ly += 11; }); });
+  let ly = M + 58;
+  const headLine = (l, col = GREY, url) => { font('normal', 8.5, col); doc.splitTextToSize(pdfTxt(l), 260).forEach(p => { if (url && doc.textWithLink) doc.textWithLink(p, M, ly, { url }); else T(p, M, ly); ly += 11; }); };
+  addrLines(co.addr).forEach(l => headLine(l));
+  if (co.phone || co.email) headLine([co.phone, co.email].filter(Boolean).join('  |  '));
+  if (co.web) headLine(co.web, BLUE, webUrl(co.web));
+  if (co.lic) headLine(co.lic);
   font('bold', 17, BLUE); T('FREIGHT QUOTATION', W - M, M + 8, { align: 'right' });
   font('bold', 11, NAVY); T(qno(rec), W - M, M + 26, { align: 'right' });
   let ry = M + 42;
@@ -625,12 +635,24 @@ function buildPDF(rec = R) {
   const kv = [[LL.receipt, q.receipt], [LL.pol, q.pol], [LL.pod, q.pod], [LL.delivery, q.delivery], ...(tr ? [['Distance', q.miles && `${q.miles} miles`], ['Extra stops', q.via]] : []),
     ...(byCarrier ? [] : [[LL.carrier, q.carrier], ...(tr ? [] : [['Routing', q.routing === 'Transshipment' && q.via ? 'T/S via ' + q.via : q.routing], ['Frequency', q.frequency]]), ['Transit time', q.transit && `${q.transit} days (est.)`],
     [tr ? 'Free loading time' : 'Free time origin', q.free_o && `${q.free_o} ${LL.fu}`], [tr ? 'Free unloading time' : 'Free time destination', q.free_d && `${q.free_d} ${LL.fu}`]]), [tr ? 'Pick-up date' : 'Cargo ready', fmtD(q.ready)], ['Rate type', q.rate_type]].filter(a => a[1]);
-  const cw = (W - 2 * M) / 4;
-  for (let k = 0; k < kv.length; k += 4) {
-    ensure(28);
-    kv.slice(k, k + 4).forEach(([lab, val], j) => { font('bold', 7, GREY); T(lab.toUpperCase(), M + j * cw, y); font('normal', 9, NAVY); T(doc.splitTextToSize(pdfTxt(val), cw - 8)[0], M + j * cw, y + 12); });
-    y += 28;
-  }
+  // label / value cells, 4 to a row, in a light grey grid (routing details here, and each carrier option below)
+  const fieldGrid = fields => {
+    const cw = (W - 2 * M) / 4, P = 7;
+    for (let k = 0; k < fields.length; k += 4) {
+      const row = fields.slice(k, k + 4);
+      font('bold', 7); const labs = row.map(([lab]) => doc.splitTextToSize(pdfTxt(String(lab).toUpperCase()), cw - 2 * P).slice(0, 2));
+      font('normal', 9); const vals = row.map(([, val]) => doc.splitTextToSize(pdfTxt(val), cw - 2 * P).slice(0, 2));
+      const lh = Math.max(1, ...labs.map(a => a.length)), vh = Math.max(1, ...vals.map(a => a.length)), vy = 23 + (lh - 1) * 8.5, rh = vy - 3 + vh * 10.5;
+      ensure(rh);
+      doc.setDrawColor(...GRID); doc.setLineWidth(0.6);
+      for (let j = 0; j < 4; j++) doc.rect(M + j * cw, y, cw, rh);
+      row.forEach((_, j) => { const x = M + j * cw + P;
+        font('bold', 7, GREY); labs[j].forEach((ln, n) => T(ln, x, y + 11 + n * 8.5));
+        font('normal', 9, NAVY); vals[j].forEach((ln, n) => T(ln, x, y + vy + n * 10.5)); });
+      y += rh;
+    }
+  };
+  fieldGrid(kv); y += 10;
   // --- carrier by carrier: option header, its charges, then its sailing schedule
   const BL = quoteBlocks(q), multi = BL.length > 1 || BL.some(b => b.sailings.length), PO = BL.filter(b => b.arr);
   const chgPDF = (arr, ttl) => { const tt = totalsOf(arr, rec), body = [];
@@ -665,11 +687,7 @@ function buildPDF(rec = R) {
     doc.setFillColor(...(b.main ? BLUE : NAVY)); doc.roundedRect(M, y, W - 2 * M, 22, 3, 3, 'F');
     font('bold', 10, [255, 255, 255]); T(blockTitle(b).toUpperCase(), M + 10, y + 14.5);
     T(tt && tt.sell ? `TOTAL ${qc} ${nfmt(tt.sell)}` : 'RATE ON REQUEST', W - M - 10, y + 14.5, { align: 'right' }); y += 22;
-    { const cw = (W - 2 * M) / 4; y += 8;
-      for (let k = 0; k < bf.length; k += 4) { const row = bf.slice(k, k + 4); let h = 1;
-        row.forEach(([lab, val], j) => { const x = M + 2 + j * cw; font('bold', 7, GREY); T(lab.toUpperCase(), x, y + 7); font('normal', 9, NAVY); const ls = doc.splitTextToSize(pdfTxt(val), cw - 10).slice(0, 2); ls.forEach((ln, n) => T(ln, x, y + 19 + n * 10.5)); h = Math.max(h, ls.length); });
-        y += 18 + h * 10.5 + 2; }
-      y += 2; }
+    y += 6; fieldGrid(bf); y += 8;
     if (tt && tt.sell) chgPDF(b.arr, `Option ${b.i + 1}: ${b.carrier || '-'}`);
     if (b.sailings.length) schedPDF(b);
     y += 8;
@@ -700,7 +718,7 @@ function buildPDF(rec = R) {
   const n = doc.getNumberOfPages();
   for (let p = 1; p <= n; p++) {
     doc.setPage(p); doc.setDrawColor(...LINE); doc.setLineWidth(0.6); doc.line(M, H - 40, W - M, H - 40);
-    font('normal', 7.5, GREY); T([co.name, co.addr, co.phone, co.email].filter(Boolean).join('  ·  '), M, H - 28);
+    font('normal', 7.5, GREY); T([co.name, addrLines(co.addr).join(', '), co.phone, co.email].filter(Boolean).join('  ·  '), M, H - 28);
     T(`${qno(rec)}  ·  Page ${p} of ${n}`, W - M, H - 28, { align: 'right' });
   }
   return doc;
@@ -1167,7 +1185,7 @@ document.addEventListener('change', e => {
   if (el.dataset.b === 'client.company' && el.value.trim()) clientMemory(el.value.trim());
   if (el.id === 'clientview') $$('.chgt, .opt').forEach(e => e.classList.toggle('client', el.checked));
   if (el.id === 'openref' && el.value.trim()) { const v = el.value.trim().toUpperCase(); const hit = FILES[v] ? v : Object.values(FILES).find(f => f.ref.includes(v) || (f.client.company || '').toUpperCase().includes(v) || lane(f).toUpperCase().includes(v))?.ref; if (hit) { save(true); load(hit); show('quote'); } else toast('No job matches "' + el.value + '"', 'err'); el.value = ''; }
-  if (el.id === 'imp' && el.files[0]) { const fr = new FileReader(); fr.onload = () => { try { const d = JSON.parse(fr.result); const files = d.files || d; let n = 0; for (const k in files) if (files[k]?.ref && files[k]?.quote) { FILES[k] = files[k]; if (apiOn()) PENDING.add(k); n++; } if (d.settings) S = merge(clone(DEF_S), d.settings); saveS(); persistLocal(); refreshLists(); renderReports(); flush(true); toast(`Restored ${n} quotation(s)`, 'ok'); } catch (err) { toast('Not a valid MGL backup file', 'err'); } }; fr.readAsText(el.files[0]); el.value = ''; }
+  if (el.id === 'imp' && el.files[0]) { const fr = new FileReader(); fr.onload = () => { try { const d = JSON.parse(fr.result); const files = d.files || d; let n = 0; for (const k in files) if (files[k]?.ref && files[k]?.quote) { FILES[k] = files[k]; if (apiOn()) PENDING.add(k); n++; } if (d.settings) { S = merge(clone(DEF_S), d.settings); upgradeCompany(S); } saveS(); persistLocal(); refreshLists(); renderReports(); flush(true); toast(`Restored ${n} quotation(s)`, 'ok'); } catch (err) { toast('Not a valid MGL backup file', 'err'); } }; fr.readAsText(el.files[0]); el.value = ''; }
 });
 document.addEventListener('click', async e => {
   const nav = e.target.closest('[data-nav]'); if (nav) { e.preventDefault(); show(nav.dataset.nav); return; }
@@ -1189,7 +1207,7 @@ document.addEventListener('click', async e => {
     case 'st-sync': if (await syncFromServer()) { if (R && FILES[R.ref]) load(R.ref); renderReports(); } break;
     case 'st-upload': { if (!apiOn()) { toast('Switch to PostgreSQL server first', 'err'); break; } const refs = Object.keys(FILES); refs.forEach(r => PENDING.add(r)); toast(`Uploading ${refs.length} quotation(s)…`); await flush(true); toast(PENDING.size ? `${PENDING.size} could not be uploaded — server offline?` : `Uploaded ${refs.length} quotation(s) to PostgreSQL`, PENDING.size ? 'err' : 'ok'); break; }
     case 'st-pushset': try { await api('PUT', '/settings', { settings: S }); toast('Company-wide settings saved to server', 'ok'); } catch (e) { toast('Failed: ' + e.message, 'err'); } break;
-    case 'st-pullset': try { const j = await api('GET', '/settings'); if (j.settings) { const keep = { storage: S.storage, qb: { key: S.qb.key }, ai: { key: S.ai.key } }; S = merge(merge(clone(DEF_S), j.settings), keep); saveS(); renderSettings(); renderAll(); toast('Company-wide settings loaded', 'ok'); } else toast('No shared settings on the server yet'); } catch (e) { toast('Failed: ' + e.message, 'err'); } break;
+    case 'st-pullset': try { const j = await api('GET', '/settings'); if (j.settings) { const keep = { storage: S.storage, qb: { key: S.qb.key }, ai: { key: S.ai.key } }; S = merge(merge(clone(DEF_S), j.settings), keep); upgradeCompany(S); saveS(); renderSettings(); renderAll(); toast('Company-wide settings loaded', 'ok'); } else toast('No shared settings on the server yet'); } catch (e) { toast('Failed: ' + e.message, 'err'); } break;
     case 'copyref': copy(R.ref); break;
     case 'revise': { const snap = clone(R.quote); delete snap.revs; R.quote.revs = [...(R.quote.revs || []), { ...snap, archived: new Date().toISOString() }]; R.quote.rev = (R.quote.rev || 1) + 1; R.quote.status = 'Draft'; R.quote.date = today(); R.quote.valid = addDays(today(), num(S.validity[R.quote.mode]) || 14); R.quote.qb_est_id = ''; R.quote.sent_at = ''; R.quote.sent_log = []; save(true); renderAll(); toast(`Revision ${qno()} created — ${R.ref}-Q${R.quote.rev - 1} kept in history`, 'ok'); break; }
     case 'add-eq': R.quote.equipment.push({ qty: 1, type: MODES[R.quote.mode].eq[0] }); renderEq(); renderMetrics(); updCharges(); renderSummary(); save(); break;
