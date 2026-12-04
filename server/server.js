@@ -811,6 +811,8 @@ app.ready = () => READY || (READY = (async () => {
   if (live) console.log('Go-live done:', JSON.stringify({ backup: live.backup, deleted: live.deleted, users_off: live.users_off.length, teams_off: live.teams_off, created: live.created.length, updated: live.updated.length }));
   const fp = await golive.firstPassword(pool).catch(e => { console.error('First password:', e.message); return null; });
   if (fp) console.log(`First password set for ${fp.accounts.length} account(s) that had not signed in yet — each must choose their own at first sign-in`);
+  const rm = await golive.removeDemo(pool).catch(e => { console.error('Removing demo accounts:', e.message); return null; });
+  if (rm) console.log(`Demo accounts removed: ${rm.users_removed.length} user(s), teams ${rm.teams_removed.join(', ') || 'none'}${rm.teams_kept.length ? ' (kept, still in use: ' + rm.teams_kept.join(', ') + ')' : ''}${rm.moved_to ? ' — their records moved to ' + rm.moved_to : ''}${rm.setup_waiting ? ' — the setup account stays until a Management account has signed in with its own password' : ''}`);
   const demo = process.env.DEMO_SEED === '1' && !(await golive.done(pool).catch(() => true));   // after go-live demo data is never created again
   if (demo) await require('./demo-seed').seed(app, pool).catch(e => console.error('Demo data:', e.message));
   if (demo) await require('./demo-seed').seedBulk(app, pool).catch(e => console.error('Demo data (bulk):', e.message));

@@ -137,4 +137,66 @@ async function firstPassword(pool) {
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
 }
 
-module.exports = { run, done, dataEpoch, firstPassword, PEOPLE, TEAMS };
+/* Remove what go-live only switched off (asked for by MGL, December 2026), so it no longer shows anywhere:
+ *  A. at once: the demo users and demo teams go-live switched off (lists kept in the go-live marker: users_off, teams_off);
+ *  B. the setup account (NJ Management, created_by 'setup', @mgl-demo.com) — only once a real Management account has signed in
+ *     with its own password, so the company is never left without someone who can manage users. Checked on every start-up
+ *     until done.
+ * Each part runs once (markers demo_removed_v1, setup_removed_v1), in one transaction under a lock. Anything they still own is
+ * moved to the first real Management account (Top Management first); a team still in use is left switched off instead.
+ * Their full rows from before go-live stay in mgl_backup_golive; the audit log lists who and what was removed. */
+const DEMO_GONE = 'demo_removed_v1', SETUP_GONE = 'setup_removed_v1';
+async function removeDemo(pool) {
+  const have = async q => new Set((await q.query('SELECT key FROM mgl.app_setting WHERE key = ANY($1)', [[MARKER, DEMO_GONE, SETUP_GONE]])).rows.map(r => r.key));
+  const pre = await have({ query: (t, v) => pool.sys(t, v) });
+  if (!pre.has(MARKER) || (pre.has(DEMO_GONE) && pre.has(SETUP_GONE))) return null;
+  const { ALS } = require('./auth');
+  const c = await ALS.exit(() => pool.connect());
+  try {
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock(7342012)');
+    const k = await have(c);
+    const boss = (await c.query(`SELECT id, email FROM mgl.app_user
+      WHERE active AND role = 'management' AND lower(email) NOT LIKE $1 ORDER BY (title = 'Top Management') DESC NULLS LAST, id LIMIT 1`, [DEMO_EMAIL])).rows[0];
+    const anyBossIn = (await c.query(`SELECT 1 FROM mgl.app_user WHERE active AND role = 'management' AND lower(email) NOT LIKE $1
+      AND last_login IS NOT NULL AND NOT must_change LIMIT 1`, [DEMO_EMAIL])).rowCount > 0;
+    if (!boss) { await c.query('ROLLBACK'); return null; }
+    const gv = (await c.query('SELECT value FROM mgl.app_setting WHERE key = $1', [MARKER])).rows[0]?.value;
+    const g = (typeof gv === 'string' ? JSON.parse(gv) : gv) || {};
+    const users = [], partA = !k.has(DEMO_GONE), partB = !k.has(SETUP_GONE) && anyBossIn;
+    if (partA) users.push(...(await c.query('SELECT id, email, name FROM mgl.app_user WHERE lower(email) = ANY($1) AND NOT active AND lower(email) LIKE $2',
+      [(g.users_off || []).map(e => String(e).toLowerCase()), DEMO_EMAIL])).rows);
+    if (partB) users.push(...(await c.query(`SELECT id, email, name FROM mgl.app_user WHERE created_by = 'setup' AND lower(email) LIKE $1`, [DEMO_EMAIL])).rows);
+    if (!partA && !partB) { await c.query('ROLLBACK'); return null; }
+    const out = { at: new Date().toISOString(), users_removed: [], teams_removed: [], teams_kept: [], moved_to: null, moved: {} };
+    if (users.length) {
+      const ids = users.map(u => u.id);
+      /* anything they still own (tables whose owner column points at app_user without cascade) moves to the real Management account */
+      const fks = (await c.query(`SELECT conrelid::regclass::text AS t, a.attname AS col FROM pg_constraint f
+          JOIN pg_attribute a ON a.attrelid = f.conrelid AND a.attnum = f.conkey[1]
+        WHERE f.contype = 'f' AND f.confrelid = 'mgl.app_user'::regclass AND f.confdeltype IN ('a', 'r') AND array_length(f.conkey, 1) = 1`)).rows;
+      for (const { t, col } of fks) {
+        if (!/^mgl\.[a-z_]+$/.test(t) || !/^[a-z_]+$/.test(col)) continue;
+        const n = (await c.query(`UPDATE ${t} SET ${col} = $2 WHERE ${col} = ANY($1)`, [ids, boss.id])).rowCount;
+        if (n) out.moved[`${t}.${col}`] = n;
+      }
+      if (Object.keys(out.moved).length) out.moved_to = boss.email;
+      await c.query('UPDATE mgl.team SET director_id = NULL WHERE director_id = ANY($1)', [ids]);
+      await c.query('DELETE FROM mgl.app_user WHERE id = ANY($1)', [ids]);   // sessions, preferences, sign-in codes go with them
+      out.users_removed = users.map(u => `${u.name} <${u.email}>`);
+    }
+    if (partA) for (const name of g.teams_off || []) {
+      const t = (await c.query('SELECT id FROM mgl.team WHERE name = $1 AND NOT active', [name])).rows[0]; if (!t) continue;
+      await c.query('SAVEPOINT team');
+      try { await c.query('DELETE FROM mgl.team WHERE id = $1', [t.id]); await c.query('RELEASE SAVEPOINT team'); out.teams_removed.push(name); }
+      catch (e) { await c.query('ROLLBACK TO SAVEPOINT team'); out.teams_kept.push(name); }   // still used by records: stays switched off
+    }
+    for (const key of [partA && DEMO_GONE, partB && SETUP_GONE].filter(Boolean))
+      await c.query('INSERT INTO mgl.app_setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, JSON.stringify(out)]);
+    await c.query('INSERT INTO mgl.audit_log (action, detail, actor) VALUES ($1,$2,$3)', ['DEMO_REMOVED', JSON.stringify(out), 'go-live']);
+    await c.query('COMMIT');
+    return { ...out, setup_waiting: !k.has(SETUP_GONE) && !partB };
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+}
+
+module.exports = { run, done, dataEpoch, firstPassword, removeDemo, PEOPLE, TEAMS };
