@@ -114,6 +114,12 @@ const matchCarrier = name => { const n = norm(name); if (!n) return ''; const c 
 const readB64 = file => new Promise((ok, bad) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = () => bad(new Error('Could not read the file')); fr.readAsDataURL(file); });
 const FILE_OK = { 'application/pdf': 'pdf', 'image/png': 'image', 'image/jpeg': 'image', 'image/webp': 'image', 'image/gif': 'image' };
 
+/* opened from a quotation with "Find rates": /rates.html?for=MGL-…&pol=…&pod=…&por=…&fnd=…&eq=40HC&date=…#search */
+const FOR = (() => {
+  const u = new URLSearchParams(location.search), ref = str(u.get('for')).slice(0, 40), g = k => str(u.get(k)).slice(0, 120);
+  return /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(ref) ? { ref, pol: g('pol'), pod: g('pod'), por: g('por'), fnd: g('fnd'), eq: g('eq').toUpperCase(), date: g('date') } : null;
+})();
+
 /* ---------------- views ---------------- */
 const VIEWS = ['search', 'history', 'library', 'expiring', 'upload', 'spot'];
 let view = 'search';
@@ -131,36 +137,39 @@ let RES = null; const SEL = new Map();
 async function doSearch() {
   const pol = portOf($('#s-pol').value), pod = portOf($('#s-pod').value);
   if (pol?.bad || pod?.bad) return toast('Pick the port from the list — or type a UN/LOCODE such as USEWR, or a country code such as US', 'err');
-  if (!pol && !pod) return toast('Choose the destination port (and the origin, if you know it)', 'err');
+  const por = str($('#s-por').value), fnd = str($('#s-fnd').value);
+  if (!pol && !pod && !por && !fnd) return toast('Choose the destination port (and the origin, if you know it)', 'err');
   const kinds = $$('[data-view="search"] [data-k]:checked').map(x => x.dataset.k); if (!kinds.length) return toast('Tick at least one source: contract, spot or past MGL rates', 'err');
   const eq = $('#s-eq').value, date = $('#s-date').value || todayISO();
-  const qs = new URLSearchParams({ pol: pol?.code || '', pod: pod?.code || '', equipment: eq, date, kinds: kinds.join(','), expired: $('#s-expired').checked ? '1' : '', pol_name: pol?.name || '', pod_name: pod?.name || '' });
+  const qs = new URLSearchParams({ pol: pol?.code || '', pod: pod?.code || '', por, fnd, equipment: eq, date, kinds: kinds.join(','), expired: $('#s-expired').checked ? '1' : '', pol_name: pol?.name || '', pod_name: pod?.name || '' });
   $('#s-res').style.opacity = .55;
   try {
     const j = await api('GET', '/rates/search?' + qs);
-    RES = { items: j.items, pol, pod, eq, date }; SEL.clear(); renderResults();
-    LS.set('mgl_rate_last', { pol: $('#s-pol').value, pod: $('#s-pod').value, eq, kinds });
+    RES = { items: j.items, pol, pod, por, fnd, eq, date }; SEL.clear(); renderResults();
+    LS.set('mgl_rate_last', { pol: $('#s-pol').value, pod: $('#s-pod').value, por, fnd, eq, kinds });
   } catch (e) { toast(e.message, 'err'); } finally { $('#s-res').style.opacity = ''; }
 }
 function renderResults() {
   const it = RES.items, lanes = new Set(it.map(r => (r.pol || r.pol_name) + '>' + (r.pod || r.pod_name))), multi = lanes.size > 1, anyEq = !RES.eq;
+  const inl = !!(RES.por || RES.fnd) || it.some(r => r.place_of_receipt || r.final_destination), np = it.filter(r => r.port_only).length;
+  const inlCell = r => `<td><span class="inl">${r.source === 'history' && !r.place_of_receipt && !r.final_destination ? '<span class="hint">—</span>' : `${esc(r.place_of_receipt || 'port')} → ${esc(r.final_destination || 'port')}`}${r.port_only ? '<span class="sm warn-t">Port rate · inland not included</span>' : ''}</span></td>`;
   const best = it.findIndex(r => !r.expired);
-  const lane = `<div class="lane">${RES.pol ? codeChip(RES.pol.code) + (RES.pol.country ? ' <b>every port</b>' : ` <b>${esc(RES.pol.name || '')}</b>`) : '<b>any origin</b>'} → ${RES.pod ? codeChip(RES.pod.code) + (RES.pod.country ? ' <b>every port</b>' : ` <b>${esc(RES.pod.name || '')}</b>`) : '<b>any destination</b>'} · ${esc(RES.eq || 'all equipment')} · cargo ready ${esc(fmtD(RES.date))}</div>`;
+  const lane = `<div class="lane">${RES.por ? `<b>${esc(RES.por)}</b> → ` : ''}${RES.pol ? codeChip(RES.pol.code) + (RES.pol.country ? ' <b>every port</b>' : ` <b>${esc(RES.pol.name || '')}</b>`) : '<b>any origin</b>'} → ${RES.pod ? codeChip(RES.pod.code) + (RES.pod.country ? ' <b>every port</b>' : ` <b>${esc(RES.pod.name || '')}</b>`) : '<b>any destination</b>'}${RES.fnd ? ` → <b>${esc(RES.fnd)}</b>` : ''} · ${esc(RES.eq || 'all equipment')} · cargo ready ${esc(fmtD(RES.date))}</div>`;
   const rows = it.map((r, i) => `<tr class="${i === best ? 'best' : ''}${r.expired ? ' exp' : ''}"><td><input type="checkbox" data-sel="${i}" ${SEL.has(i) ? 'checked' : ''} aria-label="Select this rate"></td>
 <td><span class="srcp ${r.source}">${SRC[r.source]}</span></td><td><button class="carbtn" data-det="${i}">${esc(r.carrier_name)}</button><span class="sm">${esc(refOf(r))}</span></td>
-${multi ? `<td>${codeChip(r.pol, r.pol_name)} → ${codeChip(r.pod, r.pod_name)}</td>` : ''}${anyEq ? `<td>${esc(r.equipment)}</td>` : ''}
+${multi ? `<td>${codeChip(r.pol, r.pol_name)} → ${codeChip(r.pod, r.pod_name)}</td>` : ''}${inl ? inlCell(r) : ''}${anyEq ? `<td>${esc(r.equipment)}</td>` : ''}
 <td class="n amt">${usd(r.ocean)}</td><td><span class="sm" style="color:var(--text)">${esc(surTxt(r.surcharges))}</span></td>
 <td class="n"><span class="allin">${usd(r.all_in)}</span>${i === best ? '<span class="sm ok-t">Lowest</span>' : ''}</td><td>${r.transit_days != null ? r.transit_days + ' days' : '—'}</td>
 <td>${freeTxt(r)}<span class="sm">origin / dest.</span></td><td>${validCell(r)}</td><td><span class="sm">${esc(byOf(r))}</span></td></tr>`).join('');
-  $('#s-res').innerHTML = `<h2><span class="num">${it.length}</span>Rate${it.length === 1 ? '' : 's'} found <span class="r hint">cheapest all-in first · tick up to 3 for a quotation</span></h2>${lane}
-${it.length ? `<div class="tw" style="border:0"><table class="lt"><thead><tr><th></th><th>Source</th><th>Carrier</th>${multi ? '<th>Lane</th>' : ''}${anyEq ? '<th>Equipment</th>' : ''}<th class="n">Ocean freight</th><th>Surcharges</th><th class="n">All-in USD</th><th>Transit</th><th>Free time</th><th>Valid until</th><th>Saved by</th></tr></thead><tbody>${rows}</tbody></table></div>`
+  $('#s-res').innerHTML = `<h2><span class="num">${it.length}</span>Rate${it.length === 1 ? '' : 's'} found <span class="r hint">cheapest all-in first · tick up to 3 for a quotation</span></h2>${lane}${np && np < it.length ? `<p class="hint" style="margin:-4px 0 10px">Rates covering ${esc([RES.por, RES.fnd].filter(Boolean).join(' / '))} come first; the ${np} port rate${np === 1 ? '' : 's'} after them do not include the inland leg.</p>` : np ? `<p class="hint" style="margin:-4px 0 10px">No rate covers ${esc([RES.por, RES.fnd].filter(Boolean).join(' / '))} yet — these port rates do not include the inland leg.</p>` : ''}
+${it.length ? `<div class="tw" style="border:0"><table class="lt"><thead><tr><th></th><th>Source</th><th>Carrier</th>${multi ? '<th>Lane</th>' : ''}${inl ? '<th class="inl-h">Receipt → delivery</th>' : ''}${anyEq ? '<th>Equipment</th>' : ''}<th class="n">Ocean freight</th><th>Surcharges</th><th class="n">All-in USD</th><th>Transit</th><th>Free time</th><th>Valid until</th><th>Saved by</th></tr></thead><tbody>${rows}</tbody></table></div>`
   : `<div class="empty">No rates on this lane yet. Try a country code (e.g. <b>US</b>) as origin, tick <b>Show expired</b>, or open a carrier's website below and save the quote under <a href="#spot" data-v="spot">Save a spot rate</a>.</div>`}
 <div id="s-selbar"></div>`;
   renderSelbar();
 }
 function renderSelbar() {
   const el = $('#s-selbar'); if (!el) return; const rs = [...SEL.values()];
-  el.innerHTML = rs.length ? `<div class="selbar"><b>${rs.length} selected</b><span>${esc(rs.map(r => `${r.carrier_name} ${SRC[r.source].toLowerCase()}`).join(' · '))}</span><span class="sp"></span><button class="btn btn-g btn-s" data-act="sel-clear">Clear</button><button class="btn" data-act="to-quote">Use in new quotation →</button></div>` : '';
+  el.innerHTML = rs.length ? `<div class="selbar"><b>${rs.length} selected</b><span>${esc(rs.map(r => `${r.carrier_name} ${SRC[r.source].toLowerCase()}`).join(' · '))}</span><span class="sp"></span><button class="btn btn-g btn-s" data-act="sel-clear">Clear</button>${FOR ? `<button class="btn btn-g" data-act="to-quote">New quotation</button><button class="btn" data-act="to-quote" data-into="1">Add to ${esc(FOR.ref)} →</button>` : '<button class="btn" data-act="to-quote">Use in new quotation →</button>'}</div>` : '';
 }
 function rateDetail(r) {
   const kv = (k, v) => v == null || v === '' ? '' : `<span>${esc(k)}</span><div>${v}</div>`;
@@ -174,13 +183,15 @@ ${kv(r.source === 'history' ? 'Quoted by' : 'Saved by', esc(byOf(r)))}</div>
 ${r.source === 'history' ? '<p class="hint">Past MGL quotes show the buy freight per container only — never the customer or the selling price.</p>' : ''}`,
   `${r.sheet_id ? `<button class="btn" data-sheet="${r.sheet_id}">All rates of this ${r.source === 'spot' ? 'quote' : 'sheet'}</button>` : ''}<button class="btn" data-act="close">Close</button>`);
 }
-function toQuote() {
+function toQuote(into) {
   const rs = [...SEL.values()]; if (!rs.length) return;
   if (new Set(rs.map(r => `${r.pol || r.pol_name}>${r.pod || r.pod_name}`)).size > 1) return toast('Choose rates on the same lane — a quotation has one origin and one destination', 'err');
   if (new Set(rs.map(r => r.equipment)).size > 1) return toast('Choose rates for the same container type', 'err');
   const keep = ['source', 'carrier_name', 'contract_no', 'pol', 'pol_name', 'pod', 'pod_name', 'place_of_receipt', 'final_destination', 'via', 'equipment', 'ocean', 'surcharges', 'all_in', 'transit_days', 'free_days_origin', 'free_days_dest', 'commodity', 'valid_to', 'quote_date', 'created_name'];
-  if (!LS.set('mgl_rate_pick', { at: Date.now(), date: RES.date, rates: rs.map(r => Object.fromEntries(keep.map(k => [k, r[k] ?? null]))) })) return toast('Browser storage is blocked — cannot hand the rates to Quotation', 'err');
-  location.href = '/quotation.html#from-rates';
+  const pick = { at: Date.now(), date: RES.date, rates: rs.map(r => Object.fromEntries(keep.map(k => [k, r[k] ?? null]))) };
+  if (into && FOR) pick.for = FOR.ref;   // into the quotation "Find rates" came from, not a new one
+  if (!LS.set('mgl_rate_pick', pick)) return toast('Browser storage is blocked — cannot hand the rates to Quotation', 'err');
+  location.href = '/quotation.html#' + (pick.for ? 'add-rates' : 'from-rates');
 }
 function renderLinks() {
   const list = CARS.map(c => ({ ...c, url: /^https?:\/\//i.test(PORTAL[c.id] || '') ? PORTAL[c.id] : LINKS[c.id] })).filter(c => c.url);
@@ -606,7 +617,7 @@ async function spSave() {
       rates: rows.map(r => ({ pol: pol.code, pol_name: pol.label || pol.code, pod: pod.code, pod_name: pod.label || pod.code, equipment: r.eq, ocean: num(r.ocean), surcharges: parseSur(r.sur),
         transit_days: int(SP.transit), free_days_origin: int(SP.free_o), free_days_dest: int(SP.free_d), remarks: SP.remarks })) });
     toast(`Spot rate saved — ${car.name} ${pol.code} → ${pod.code}. Everyone can find it in Search now.`, 'ok');
-    $('#s-pol').value = SP.pol; $('#s-pod').value = SP.pod; $('#s-eq').value = rows[0].eq; $('#sp-text').value = '';
+    $('#s-pol').value = SP.pol; $('#s-pod').value = SP.pod; $('#s-por').value = $('#s-fnd').value = ''; $('#s-eq').value = rows[0].eq; $('#sp-text').value = '';
     SP = null; show('search'); doSearch();
   } catch (e) { SP.busy = false; toast(e.message, 'err'); renderSpot(); }
 }
@@ -619,13 +630,13 @@ document.addEventListener('click', e => {
   const det = t.closest('[data-det]'); if (det) return rateDetail(RES.items[+det.dataset.det]);
   const sh = t.closest('[data-sheet]'); if (sh) { closeModal(); return viewSheet(+sh.dataset.sheet); }
   const del = t.closest('[data-del]'); if (del) return askDelete(+del.dataset.del);
-  const ln = t.closest('[data-lane]'); if (ln) { const [a, b, an, bn] = ln.dataset.lane.split('|'); $('#s-pol').value = /\(/.test(an) ? an : a; $('#s-pod').value = /\(/.test(bn) ? bn : b; $('#s-eq').value = ''; show('search'); doSearch(); return; }
+  const ln = t.closest('[data-lane]'); if (ln) { const [a, b, an, bn] = ln.dataset.lane.split('|'); $('#s-pol').value = /\(/.test(an) ? an : a; $('#s-pod').value = /\(/.test(bn) ? bn : b; $('#s-por').value = $('#s-fnd').value = ''; $('#s-eq').value = ''; show('search'); doSearch(); return; }
   const a = t.closest('[data-act]'); if (!a) return; const act = a.dataset.act;
   if (a.tagName === 'A') e.preventDefault();
   ({
     close: closeModal,
     'sel-clear': () => { SEL.clear(); $$('[data-sel]').forEach(x => x.checked = false); renderSelbar(); },
-    'to-quote': toQuote,
+    'to-quote': () => toQuote(!!a.dataset.into),
     'del-go': async () => { try { await api('DELETE', '/rates/sheets/' + a.dataset.id); closeModal(); toast('Deleted from the library', 'ok'); rLibrary(); } catch (err) { toast(err.message, 'err'); } },
     'u-reset': () => { U = uNew(); renderUpload(); },
     'u-ai': uReadAI, 'u-map-ai': uMapAI, 'u-ports': uPorts,
@@ -687,10 +698,23 @@ window.addEventListener('hashchange', () => { const v = location.hash.slice(1); 
   $('#h-eq').innerHTML = EQ.map(e => `<option value="${e}" ${e === '40HC' ? 'selected' : ''}>${esc(EQ_LABEL[e])} (${e})</option>`).join('');
   $('#s-eq').value = '40HC'; $('#s-date').value = todayISO();
   ['#s-pol', '#s-pod', '#h-pol', '#h-pod'].forEach(s => LocPick.attach($(s), { kind: 'port' }));
+  ['#s-por', '#s-fnd'].forEach(s => LocPick.attach($(s), { kind: 'any' }));
   const last = LS.get('mgl_rate_last', null);
-  if (last) { $('#s-pol').value = last.pol || ''; $('#s-pod').value = last.pod || ''; $('#s-eq').value = last.eq ?? '40HC'; $$('[data-view="search"] [data-k]').forEach(x => x.checked = !last.kinds || last.kinds.includes(x.dataset.k)); $('#h-pol').value = last.pol || ''; $('#h-pod').value = last.pod || ''; if (last.eq) $('#h-eq').value = last.eq; }
+  if (last) { $('#s-pol').value = last.pol || ''; $('#s-pod').value = last.pod || ''; $('#s-por').value = last.por || ''; $('#s-fnd').value = last.fnd || ''; $('#s-eq').value = last.eq ?? '40HC'; $$('[data-view="search"] [data-k]').forEach(x => x.checked = !last.kinds || last.kinds.includes(x.dataset.k)); $('#h-pol').value = last.pol || ''; $('#h-pod').value = last.pod || ''; if (last.eq) $('#h-eq').value = last.eq; }
+  if (FOR) {   // the quotation's lane, inland points, container type and cargo-ready date
+    $('#s-pol').value = FOR.pol; $('#s-pod').value = FOR.pod; $('#s-por').value = FOR.por; $('#s-fnd').value = FOR.fnd;
+    $('#s-eq').value = EQ.includes(FOR.eq) ? FOR.eq : '';
+    $('#s-date').value = /^\d{4}-\d{2}-\d{2}$/.test(FOR.date) && FOR.date > todayISO() ? FOR.date : todayISO();
+    const box = $('#s-for'); box.hidden = false;
+    box.innerHTML = `<span>Finding rates for quotation <b>${esc(FOR.ref)}</b> — tick up to 3 rates and press <b>Add to ${esc(FOR.ref)}</b>.</span><span class="sp"></span><a class="btn btn-s" href="/quotation.html#open=${encodeURIComponent(FOR.ref)}">← Back to the quotation</a>`;
+  }
   renderLinks();
   show(location.hash.slice(1) || 'search');
+  if (FOR && view === 'search') {
+    const a = portOf(FOR.pol), b = portOf(FOR.pod);
+    if ((a || b) && !a?.bad && !b?.bad) doSearch();
+    else toast('The quotation\'s ports were typed by hand — pick them from the list, then press Search', 'err');
+  }
   api('GET', '/carriers').then(j => { PORTAL = Object.fromEntries((j.items || []).filter(x => x.portal_url).map(x => [x.id, x.portal_url])); renderLinks(); }).catch(() => {});
   if (view !== 'library') api('GET', '/rates/sheets').then(j => $('#n-lib').textContent = j.items.length || '').catch(() => {});
   if (view !== 'expiring') api('GET', '/rates/expiring?days=7').then(j => $('#n-exp').textContent = j.items.length || '').catch(() => {});

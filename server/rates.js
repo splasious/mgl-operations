@@ -18,6 +18,13 @@ const isoDay = (d = 0) => new Date(Date.now() + d * 864e5).toISOString().slice(0
 const noLike = s => String(s || '').replace(/[%_\\]/g, '');
 const bad = m => Object.assign(new Error(m), { status: 400 });
 const BOSS = ['director', 'management'];
+/* place of receipt / final delivery in a search: the rates hold them as free text ("CHICAGO, IL", "Chicago IL ramp"), so they are matched
+   on the place name (punctuation ignored) and on the UN/LOCODE when one was picked from the list ("Chicago, IL (USCHI)") or typed ("USCHI") */
+const plain = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const placeHit = (text, p) => !!text && ((!!p.n && plain(text).includes(p.n)) || (!!p.c && String(text).toUpperCase().includes(p.c)));
+/* SQL: no place asked, or the rate's text matches it, or — when a port was chosen too — a port rate (no inland point, or the port itself) */
+const placeCond = (col, same, n, c, lane) => `(($${n} = '' AND $${c} = '') OR ($${lane} AND (coalesce(${col}, '') = '' OR ${same}))
+  OR ($${n} <> '' AND regexp_replace(lower(${col}), '[^a-z0-9]+', ' ', 'g') LIKE '%' || $${n} || '%') OR ($${c} <> '' AND upper(${col}) LIKE '%' || $${c} || '%'))`;
 
 /* columns of mgl.rate written in bulk, with their SQL types */
 const COLS = [['pol', 'text'], ['pol_name', 'text'], ['pod', 'text'], ['pod_name', 'text'], ['place_of_receipt', 'text'], ['final_destination', 'text'], ['via', 'text'],
@@ -122,8 +129,21 @@ module.exports = function rates(app, { pool, wrap, tx }) {
     const Q = k => String(req.query[k] || '').toUpperCase().trim();
     const pol = Q('pol'), pod = Q('pod'), eq = Q('equipment');
     if ((pol && !LANE.test(pol)) || (pod && !LANE.test(pod))) throw bad('Ports must be UN/LOCODEs (e.g. USEWR) or 2-letter country codes');
-    if (!pol && !pod) throw bad('Choose the destination port (and the origin, if you know it)');
+    const placeOf = async (v, port) => {
+      let s = String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80), c = (/\(([A-Z]{2}[A-Z0-9]{3})\)\s*$/.exec(s) || [])[1] || '';
+      if (!c && /^[A-Za-z]{2}\s?[A-Za-z0-9]{3}$/.test(s)) {   // a typed UN/LOCODE: also match on its name
+        c = s.replace(/\s/, '').toUpperCase();
+        s = (await pool.query('SELECT name FROM mgl.v_location WHERE unlocode = $1 LIMIT 1', [c]).catch(() => ({ rows: [] }))).rows[0]?.name || '';
+      }
+      const n = plain(s.replace(/\(.*?\)/g, ' ').split(',')[0]);
+      return c && c === port ? { n: '', c: '' } : { n: n.length >= 2 ? n : '', c };   // the port itself is not an inland point
+    };
+    const por = await placeOf(req.query.por, pol), fnd = await placeOf(req.query.fnd, pod), lane = !!(pol || pod);
+    if (!lane && !por.n && !por.c && !fnd.n && !fnd.c) throw bad('Choose the destination (and the origin, if you know it)');
     if (eq && !EQUIP.includes(eq)) throw bad('Unknown equipment');
+    const asked = p => !!(p.n || p.c);
+    /* a port rate offered for an inland request: shown after the rates that cover the inland leg */
+    const portOnly = (receipt, delivery) => (asked(por) && !placeHit(receipt, por)) || (asked(fnd) && !placeHit(delivery, fnd));
     const day = date(req.query.date) || isoDay(), history = req.query.history === '1', expired = history || req.query.expired === '1';
     const months = history ? 24 : 12;
     const kinds = String(req.query.kinds || 'contract,spot,history').split(',').filter(k => ['contract', 'spot', 'history'].includes(k));
@@ -138,14 +158,17 @@ module.exports = function rates(app, { pool, wrap, tx }) {
           AND ($3 = '' OR r.equipment = $3) AND s.kind = ANY($4::text[])
           AND (CASE WHEN $5 THEN s.created_at > now() - make_interval(months => $7::int)
                ELSE s.status = 'active' AND coalesce(r.valid_to, s.valid_to, $6::date) >= $6::date AND coalesce(r.valid_from, s.valid_from, $6::date) <= $6::date END)
-        ORDER BY r.all_in, s.created_at DESC LIMIT 500`, [pol, pod, eq, sheetKinds, expired, day, months]);
-      out.push(...r.rows);
+          AND ${placeCond('r.place_of_receipt', "upper(r.place_of_receipt) = r.pol OR starts_with(lower(r.place_of_receipt), lower(nullif(r.pol_name, '')))", 8, 9, 12)}
+          AND ${placeCond('r.final_destination', "upper(r.final_destination) = r.pod OR starts_with(lower(r.final_destination), lower(nullif(r.pod_name, '')))", 10, 11, 12)}
+        ORDER BY r.all_in, s.created_at DESC LIMIT 500`, [pol, pod, eq, sheetKinds, expired, day, months, por.n, por.c, fnd.n, fnd.c, lane]);
+      out.push(...r.rows.map(x => ({ ...x, port_only: portOnly(x.place_of_receipt, x.final_destination) })));
     }
     if (kinds.includes('history')) {
       /* past MGL quotations on the lane (Sent / Accepted, USD, one container type): matched on the UN/LOCODE picked in
          Quotation — "(USEWR)" — or, for older quotes typed by hand, on the port name */
       const pn = noLike(String(req.query.pol_name || '').trim().slice(0, 40)), dn = noLike(String(req.query.pod_name || '').trim().slice(0, 40));
       const h = await pool.sys(`SELECT q.quote_date::text AS quote_date, q.carrier, q.transit_days, q.free_days_origin, q.free_days_dest, q.pol, q.pod, q.mode,
+          q.place_of_receipt, q.final_delivery,
           u.name AS owner_name, t.name AS team_name, e.equipment AS eq_type,
           (SELECT sum(c.buy_rate) FROM mgl.quotation_charge c WHERE c.quotation_id = q.id AND c.section = 'F' AND c.currency = 'USD'
              AND c.basis = CASE WHEN q.mode = 'LCL' THEN 'Per W/M' ELSE 'Per container' END)::float AS freight
@@ -157,7 +180,8 @@ module.exports = function rates(app, { pool, wrap, tx }) {
           AND ($1 = '' OR q.pol ILIKE '%(' || $1 || CASE WHEN length($1) = 2 THEN '___)%' ELSE ')%' END OR ($5 <> '' AND q.pol ILIKE $5 || '%'))
           AND ($2 = '' OR q.pod ILIKE '%(' || $2 || CASE WHEN length($2) = 2 THEN '___)%' ELSE ')%' END OR ($6 <> '' AND q.pod ILIKE $6 || '%'))
           AND ($3 = '' OR $3 = 'LCL' OR e.equipment ILIKE '%(' || $3 || ')%')
-        ORDER BY q.quote_date DESC LIMIT 200`, [pol, pod, eq, months, pn, dn]);
+          AND ${placeCond('q.place_of_receipt', 'q.place_of_receipt = q.pol', 7, 8, 11)} AND ${placeCond('q.final_delivery', 'q.final_delivery = q.pod', 9, 10, 11)}
+        ORDER BY q.quote_date DESC LIMIT 200`, [pol, pod, eq, months, pn, dn, por.n, por.c, fnd.n, fnd.c, lane]);
       const code = s => (/\(([A-Z]{2}[A-Z0-9]{3})\)/.exec(s || '') || [])[1] || null;
       for (const x of h.rows) {
         if (!(x.freight > 0)) continue;
@@ -165,10 +189,11 @@ module.exports = function rates(app, { pool, wrap, tx }) {
           pol: code(x.pol), pol_name: x.pol, pod: code(x.pod), pod_name: x.pod,
           equipment: x.mode === 'LCL' ? 'LCL' : (/\(([A-Z0-9]{4})\)/.exec(x.eq_type || '') || [])[1] || x.eq_type, ocean: x.freight, surcharges: [], all_in: x.freight,
           transit_days: x.transit_days, free_days_origin: x.free_days_origin, free_days_dest: x.free_days_dest,
-          valid_from: x.quote_date, valid_to: null, quote_date: x.quote_date, created_name: x.owner_name, created_team: x.team_name, expired: false });
+          valid_from: x.quote_date, valid_to: null, quote_date: x.quote_date, created_name: x.owner_name, created_team: x.team_name, expired: false,
+          port_only: portOnly(x.place_of_receipt, x.final_delivery) });   // the quote's own receipt / delivery stay private (they can be a client's door)
       }
     }
-    out.sort((a, b) => a.all_in - b.all_in);
+    out.sort((a, b) => (a.port_only - b.port_only) || a.all_in - b.all_in);
     res.json({ items: out, date: day });
   }));
 

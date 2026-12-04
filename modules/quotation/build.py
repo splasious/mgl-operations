@@ -111,7 +111,7 @@ quote = f'''
 <div class="metrics" id="metrics"></div>
 </section>
 
-<section class="card" id="c-carriers"><h2><span class="num">6</span><span id="opt-title">Carriers, rates &amp; sailing schedule</span><span class="r"><label class="chk" style="min-height:0"><input type="checkbox" id="clientview"><span>Client view (hide buy &amp; margin)</span></label><button type="button" class="btn btn-s" data-act="opt-add">＋ Add next best carrier</button></span></h2>
+<section class="card" id="c-carriers"><h2><span class="num">6</span><span id="opt-title">Carriers, rates &amp; sailing schedule</span><span class="r"><label class="chk" style="min-height:0"><input type="checkbox" id="clientview"><span>Client view (hide buy &amp; margin)</span></label><button type="button" class="btn btn-s" data-act="find-rates" title="Open Rate Search with this quotation's lane, place of receipt, final delivery and container type">🔎 Find rates</button><button type="button" class="btn btn-s" data-act="opt-add">＋ Add next best carrier</button></span></h2>
 <p class="hint" style="margin:-4px 0 12px">Laid out like the quotation PDF: each carrier with its own details, charges and sailing schedule. Option 1 is the carrier you propose; add the next best carriers below it. Qty left blank = auto from cargo (containers, W/M, chargeable kg…).</p>
 <div id="opt-list"></div></section>
 

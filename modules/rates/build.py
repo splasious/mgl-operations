@@ -40,7 +40,9 @@ EXTRA = '''
 .modtag{font-size:10.5px;line-height:1.25;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);border-left:1px solid var(--border);padding-left:10px}
 .who{display:flex;flex-direction:column;line-height:1.2;text-align:right}.who small{color:var(--muted);font-size:11.5px}
 .nav .cnt:empty{display:none}.nav .cnt.warn{background:#FFFAEB;color:var(--warn)}
-.sf{display:grid;grid-template-columns:1.4fr 1.4fr .9fr .9fr auto;gap:12px;align-items:end}.sf.h{grid-template-columns:1.4fr 1.4fr .9fr auto}@media(max-width:1000px){.sf,.sf.h{grid-template-columns:1fr 1fr}}
+.sf{display:grid;grid-template-columns:1.4fr 1.4fr .9fr .9fr auto;gap:12px;align-items:end}.sf.s{grid-template-columns:repeat(4,minmax(0,1fr))}.sf.s .go{justify-self:start;min-width:120px}
+.forq{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--accent-soft);border:1px solid #B7CDE6;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13.5px}.forq .sp{flex:1}
+.inl{display:block;font-size:12.5px;min-width:170px}.inl .sm{display:block}th.inl-h{min-width:180px;white-space:nowrap}#s-res .lt{table-layout:auto}#s-res .carbtn+.sm{white-space:nowrap}.sf.h{grid-template-columns:1.4fr 1.4fr .9fr auto}@media(max-width:1000px){.sf,.sf.h{grid-template-columns:1fr 1fr}}
 .lane{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 14px;font-size:13px;color:var(--muted)}.lane b{color:var(--text)}
 .code{font-family:var(--mono);font-size:11.5px;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:5px;padding:1px 6px;white-space:nowrap}
 .srcp{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap}
@@ -72,12 +74,15 @@ table.lt{width:100%;border-collapse:collapse}.lt .pill{white-space:nowrap}.lt td
 
 v_search = f'''<section class="view" data-view="search">
 <div class="vh"><div><h1>Search rates</h1><p>Contract rates, saved spot rates and past MGL quotes — one shared library for every MGL team. All amounts in USD.</p></div></div>
-<section class="card"><form class="sf" id="s-form" autocomplete="off">
+<div class="forq" id="s-for" hidden></div>
+<section class="card"><form class="sf s" id="s-form" autocomplete="off">
+<label class="f"><span>Place of receipt <small class="hint">optional</small></span><input id="s-por" placeholder="Inland origin — e.g. Chicago"></label>
 <label class="f"><span>Origin port (POL)</span><input id="s-pol" placeholder="e.g. Newark — or US for every US port"></label>
 <label class="f"><span>Destination port (POD)</span><input id="s-pod" placeholder="e.g. Jebel Ali — or a country code"></label>
+<label class="f"><span>Final delivery <small class="hint">optional</small></span><input id="s-fnd" placeholder="Inland destination — e.g. Dubai"></label>
 <label class="f"><span>Equipment</span><select id="s-eq"></select></label>
 <label class="f"><span>Cargo ready</span><input type="date" id="s-date"></label>
-<button class="btn btn-p" style="min-height:38px" type="submit">Search</button></form>
+<button class="btn btn-p go" style="min-height:38px" type="submit">Search</button></form>
 <div class="tbar" style="margin:12px 0 0"><label class="chk" style="min-height:auto"><input type="checkbox" data-k="contract" checked><span>Contract</span></label><label class="chk" style="min-height:auto"><input type="checkbox" data-k="spot" checked><span>Spot</span></label><label class="chk" style="min-height:auto"><input type="checkbox" data-k="history" checked><span>Past MGL rates (12 months)</span></label><label class="chk" style="min-height:auto"><input type="checkbox" id="s-expired"><span>Show expired</span></label><span class="sp"></span><span class="hint">Tip: type a country code (e.g. <b>US</b>) as origin to search every US port</span></div></section>
 <section class="card" id="s-res"><h2><span class="num">1</span>Rates found <span class="r hint">cheapest all-in first</span></h2><div class="empty">Choose the destination (and the origin, if you know it), then press <b>Search</b>.</div></section>
 <section class="card"><h2><span class="num">↗</span>Not in the library? <span class="r hint">open a carrier's website, then save the quote under "Save a spot rate"</span></h2>

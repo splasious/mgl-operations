@@ -312,6 +312,7 @@ function renderEq() {
 /* ---------- carrier options & sailing schedule ---------- */
 const blankSail = () => ({ vessel: '', voyage: '', cutoff: '', etd: '', eta: '' });
 const MAX_SAIL = 4, MAX_OPT = 6;
+const RATE_MODES = ['FCL', 'LCL', 'OOG'];   // the modes Rate Search holds rates for
 function optsOf(q) {
   if (!Array.isArray(q.options) || !q.options.length) q.options = [{ carrier: q.carrier || '', service: '', transit: q.transit || '', free_d: q.free_d || '', rate: '', note: '', sailings: [blankSail(), blankSail()] }];
   q.options.forEach((o, i) => { if (!Array.isArray(o.sailings)) o.sailings = [];
@@ -349,6 +350,7 @@ function renderOpts() {
   const q = R.quote, tr = isTruck(q), air = q.mode === 'AIR', O = optsOf(q), LL = LB(q), cv = $('#clientview')?.checked;
   $('#opt-title').textContent = tr ? 'Truckers, rates & service' : air ? 'Airlines, rates & flight schedule' : 'Carriers, rates & sailing schedule';
   const add = $('[data-act="opt-add"]'); add.textContent = tr ? '＋ Add next best trucker' : air ? '＋ Add next best airline' : '＋ Add next best carrier'; add.disabled = O.length >= MAX_OPT;
+  const fr = $('[data-act="find-rates"]'); if (fr) fr.hidden = !RATE_MODES.includes(q.mode);
   const L = air ? { v: 'Flight no.', vo: 'Routing / aircraft', vph: 'e.g. EK 214', voph: 'e.g. MIA-DXB, B777F', co: 'Cargo cut-off', sl: 'flight', sch: 'Flight schedule' } : { v: 'Vessel', vo: 'Voyage', vph: 'e.g. MSC ANNA', voph: 'e.g. 447W', co: 'Cut-off (CY / docs)', sl: 'sailing', sch: 'Sailing schedule' };
   const bind = (i, k) => i ? `data-o="${k}"` : `data-b="quote.${k}"`, v = (i, k) => esc(optVal(q, i, k));
   const fld = (i, k, lab, extra = '', hint = '') => `<label class="f"><span>${lab}</span><input class="tin" ${bind(i, k)} value="${v(i, k)}" ${extra}>${hint ? `<small class="hint">${hint}</small>` : ''}</label>`;
@@ -1191,6 +1193,16 @@ document.addEventListener('click', async e => {
       $('#scope-sug').hidden = true; renderOpts(); renderSummary(); renderStages(); save(); toast(`Added ${k} line(s) — enter the buy and sell rates for each carrier`, 'ok'); $('#c-carriers').scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
     case 'scope-drop': { const n = scopeNeeds(); n.sets.forEach(a => { for (let k = a.length - 1; k >= 0; k--) if (n.drop.includes(a[k].code)) a.splice(k, 1); }); $('#scope-sug').hidden = true; renderCharges(); renderOpts(); renderSummary(); renderStages(); save(); break; }
     case 'scope-no': $('#scope-sug').hidden = true; break;
+    case 'find-rates': {   /* Rate Search with this quotation's lane, inland points, container type and cargo-ready date; "Add to …" brings the rates back here */
+      const q = R.quote; if (!RATE_MODES.includes(q.mode) || R.ref === 'OFFLINE') break;
+      if (!String(q.pol || '').trim() && !String(q.pod || '').trim()) { toast('Fill in the port of loading or discharge first', 'err'); $('[data-b="quote.pod"]')?.focus(); break; }
+      const codes = [...new Set((q.equipment || []).map(e => (/\(([A-Z0-9]{4})\)$/.exec(e.type || '') || [])[1]).filter(Boolean))];
+      const inland = (v, port) => { v = String(v || '').trim(); return v && v !== String(port || '').trim() && !/\d/.test(v.replace(/\([^)]*\)/g, '')) ? v.slice(0, 120) : ''; };   // a door address (house number) is not searched
+      const u = new URLSearchParams({ for: R.ref, pol: q.pol || '', pod: q.pod || '', por: inland(q.receipt, q.pol), fnd: inland(q.delivery, q.pod), eq: q.mode === 'LCL' ? 'LCL' : codes.length === 1 ? codes[0] : '', date: q.ready || '' });
+      /* wait until the server has this version — coming back with an older one would look like someone else's change */
+      save(true); for (let i = 0; i < 50 && online !== false && (flushing || PENDING.has(R.ref)); i++) await new Promise(ok => setTimeout(ok, 120));
+      location.href = '/rates.html?' + u + '#search'; break;
+    }
     case 'opt-add': { const q = R.quote, O = optsOf(q); if (O.length >= MAX_OPT) break; O.push({ carrier: '', routing: 'Direct', via: '', frequency: q.frequency || '', transit: '', free_o: q.free_o || '', free_d: '', note: '', sailings: isTruck(q) ? [] : [blankSail(), blankSail()], charges: clone(q.charges || []) }); renderOpts(); save(); $(`.opt[data-oi="${O.length - 1}"] [data-o=carrier]`)?.focus(); toast('Option added with a copy of option 1’s charges — update the rates that differ for this carrier', 'ok'); $(`[data-oi="${O.length - 1}"] [data-o=carrier]`)?.focus(); break; }
     case 'opt-rm': { const i = +b.closest('[data-oi]').dataset.oi; const O = optsOf(R.quote); if (i > 0 && (!(O[i].carrier || O[i].sailings.some(sailFilled)) || confirm(`Remove option ${i + 1}${O[i].carrier ? ' (' + O[i].carrier + ')' : ''} and its charges?`))) { O.splice(i, 1); if (CHG >= i) CHG = Math.max(0, CHG - (CHG === i ? CHG : 1)); renderOpts(); renderCharges(); renderSummary(); save(); } break; }
     case 'opt-up': { const i = +b.closest('[data-oi]').dataset.oi, O = optsOf(R.quote); if (i > 1) { [O[i - 1], O[i]] = [O[i], O[i - 1]]; if (CHG === i) CHG--; else if (CHG === i - 1) CHG++; renderOpts(); renderCharges(); save(); } break; }
@@ -1272,13 +1284,63 @@ function locKind(k) {
 }
 if (window.LocPick) ['receipt', 'pol', 'pod', 'delivery', 'via'].forEach(k => LocPick.attach($(`[data-b="quote.${k}"]`), { kind: () => locKind(k) }));
 /* ======================= from Rate Search & History ======================= */
-/* The rate page leaves up to 3 chosen rates in localStorage and opens /quotation.html#from-rates:
-   a new quotation is created with the lane, carrier, transit / free time and buy rates filled in (selling rates are yours). */
+/* The rate page leaves up to 3 chosen rates in localStorage and opens /quotation.html#from-rates: a new quotation is created with the
+   lane, carrier, transit / free time and buy rates filled in (selling rates are yours) — or, after "Find rates" in a quotation,
+   /quotation.html#add-rates: the rates go into that quotation (addRates). */
 function ratePick() {
-  if (location.hash !== '#from-rates') return null;
+  const h = location.hash; if (h !== '#from-rates' && h !== '#add-rates') return null;
   history.replaceState(null, '', location.pathname + location.search);
   const p = LS.get('mgl_rate_pick', null); try { localStorage.removeItem('mgl_rate_pick'); } catch (e) {}
-  return p && Date.now() - p.at < 30 * 60e3 && Array.isArray(p.rates) && p.rates.length ? p : null;
+  if (!(p && Date.now() - p.at < 30 * 60e3 && Array.isArray(p.rates) && p.rates.length)) return null;
+  p.into = h === '#add-rates' && typeof p.for === 'string' ? p.for : null;
+  return p;
+}
+/* "← Back to the quotation" from Rate Search: /quotation.html#open=MGL-… */
+function openRef() {
+  const m = /^#open=(.+)$/.exec(location.hash); if (!m) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  try { return decodeURIComponent(m[1]); } catch (e) { return null; }
+}
+/* rates chosen for THIS quotation: option 1 is filled only while it has no carrier and no prices; the others become carrier options
+   (up to MAX_OPT), each with option 1's other charges (origin, destination…) except those the rate prices itself.
+   Nothing already typed is overwritten, and a rate already in the quotation is not added twice. */
+function addRates(p) {
+  const q = R.quote, O = optsOf(q), fr = fromRates(p), nq = fr.quote, rs = p.rates.slice(0, 3), r0 = rs[0];
+  const low = v => String(v || '').trim().toLowerCase(), priced = cs => (cs || []).some(c => num(c.buy) || num(c.sell));
+  const cd = v => (/\(([A-Z]{2}[A-Z0-9]{3})\)\s*$/.exec(v || '') || [])[1] || '';
+  const eqc = new Set((q.equipment || []).map(e => (/\(([A-Z0-9]{4})\)$/.exec(e.type || '') || [])[1]).filter(Boolean));
+  const warn = [];
+  if ((q.mode === 'LCL') !== (r0.equipment === 'LCL')) warn.push(r0.equipment === 'LCL' ? 'LCL rates on a container quotation' : 'container rates on an LCL quotation');
+  else if (r0.equipment !== 'LCL' && eqc.size && !eqc.has(r0.equipment)) warn.push(`the rates are for ${r0.equipment}`);
+  if (cd(q.pol) && r0.pol && cd(q.pol) !== r0.pol) warn.push(`loading port ${r0.pol}`);
+  if (cd(q.pod) && r0.pod && cd(q.pod) !== r0.pod) warn.push(`discharge port ${r0.pod}`);
+  const has = r => [{ carrier: q.carrier, charges: q.charges }, ...O.slice(1)].some(o => low(o.carrier) === low(r.carrier_name) && (o.charges || []).some(c => c.code === 'OFR' && num(c.buy) === num(r.ocean)));
+  const others = codes => clone((q.charges || []).filter(c => c.sec !== 'F' && !codes.has(c.code)));
+  let added = 0, dup = 0, full = 0;
+  rs.forEach((r, k) => {
+    if (has(r)) { dup++; return; }
+    const opt = k ? nq.options[k] : { carrier: nq.carrier, routing: nq.routing, via: nq.via, transit: nq.transit, free_o: nq.free_o, free_d: nq.free_d, charges: nq.charges };
+    const codes = new Set(opt.charges.map(c => c.code));
+    if (!String(q.carrier || '').trim() && !priced(q.charges)) {   // option 1 still empty
+      ['carrier', 'routing', 'via', 'transit', 'free_o', 'free_d'].forEach(key => q[key] = opt[key] ?? '');
+      q.charges = [...others(codes), ...opt.charges]; q.rate_type = r.source === 'contract' ? 'Contract' : 'Spot'; added++; return;
+    }
+    if (O.length >= MAX_OPT) { full++; return; }
+    O.push({ carrier: opt.carrier, routing: opt.routing, via: opt.via, frequency: '', transit: opt.transit, free_o: opt.free_o, free_d: opt.free_d, note: '', rate: '', sailings: [blankSail(), blankSail()], charges: [...others(codes), ...opt.charges] });
+    added++;
+  });
+  const msg = [];
+  if (added) {
+    ['pol', 'pod', 'receipt', 'delivery'].forEach(k => { if (!String(q[k] || '').trim() && nq[k]) q[k] = nq[k]; });
+    q.internal = [q.internal, nq.internal].filter(Boolean).join('\n');
+    if (fr.valid && fr.valid >= today() && fr.valid < q.valid) { q.valid = fr.valid; msg.push('valid until shortened to ' + fmtD(fr.valid) + ', when a rate ends'); }
+    save(true); renderAll();
+  }
+  if (dup) msg.push(`${dup} already in this quotation`);
+  if (full) msg.push(`${full} not added — ${MAX_OPT} carrier options at most`);
+  if (warn.length) msg.push('check: ' + warn.join(', '));
+  toast((added ? `${added} carrier option${added === 1 ? '' : 's'} added from Rate Search — fill in the selling prices` : 'No rates added') + (msg.length ? ' · ' + msg.join(' · ') : ''), added && !warn.length ? 'ok' : 'err');
+  return added > 0;
 }
 function fromRates(p) {
   const rs = p.rates.slice(0, 3), r0 = rs[0], lcl = r0.equipment === 'LCL', basis = lcl ? 'Per W/M' : 'Per container';
@@ -1299,15 +1361,20 @@ function fromRates(p) {
   return { ref: 'Rate Search', client: { terms: 'Net 30' }, quote: q, valid: rs.map(r => r.valid_to).filter(Boolean).sort()[0] || '' };
 }
 (async function boot() {
-  const pick = ratePick();
+  const pick = ratePick(), want = openRef();
   if (apiOn()) await syncFromServer(true);
-  if (pick) { const fr = fromRates(pick); await newJob(fr); if (R && fr.valid && fr.valid >= today() && fr.valid < R.quote.valid) { R.quote.valid = fr.valid; renderAll(); save(true); } }
-  const last = LS.get('mgl_last', null);
-  if (R) { /* new quotation from Rate Search */ }
+  let toCarriers = false;
+  if (pick?.into) {   // back from "Find rates" with rates for an existing quotation
+    if (FILES[pick.into]) { load(pick.into); toCarriers = addRates(pick); }
+    else toast(`Quotation ${pick.into} was not found — the rates were not added`, 'err');
+  } else if (pick) { const fr = fromRates(pick); await newJob(fr); if (R && fr.valid && fr.valid >= today() && fr.valid < R.quote.valid) { R.quote.valid = fr.valid; renderAll(); save(true); } }
+  const last = want && FILES[want] ? want : LS.get('mgl_last', null);
+  if (R) { /* new quotation from Rate Search, or rates added to one */ }
   else if (last && FILES[last]) load(last);
   else { const any = Object.keys(FILES).sort().pop(); if (any) load(any); else await newJob(); }
   if (!R) { R = blank('OFFLINE'); renderAll(); toast('Server unreachable and no copy in this browser — check your connection and try again', 'err'); }
   refreshLists(); show('quote'); setStatus();
+  if (toCarriers) $('#c-carriers')?.scrollIntoView({ block: 'start' });
   if (apiOn() && PENDING.size) flush();
   window.addEventListener('online', () => flush());
 })();

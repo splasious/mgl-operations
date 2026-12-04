@@ -432,7 +432,9 @@ Run `pg_dump -Fc mgl > mgl_$(date +%F).dump` nightly. The page's **Backup (.json
 
 **New amendment of a contract.** When a sheet is uploaded for a carrier that already has an active sheet, the user can mark the older one as replaced. Replaced rates drop out of Search but stay in Rate history. Deleting a sheet brings back the sheets it replaced. A sheet can be deleted by the person who saved it, a Team Director or Management.
 
-**Search** by origin and destination (a port, or a 2-letter country code such as `US` for every port in it), equipment and cargo-ready date. Results are sorted by all-in price (ocean + surcharges not marked "included") and show validity, transit, free time and who saved the rate. Up to 3 results can be sent to **Freight Quotation**, which opens a new quotation with the route, equipment, carrier, buy rates and validity filled in (sell rates left for the user).
+**Search** by origin and destination (a port, or a 2-letter country code such as `US` for every port in it), equipment and cargo-ready date, and optionally by **place of receipt** and **final delivery** (inland points). Rates keep those as the carrier wrote them ("CHICAGO, IL"), so they are matched on the place name — punctuation and case ignored — and on the UN/LOCODE when one is picked from the list or typed (`USCHI`). With an inland point asked, the rates that name it come first and port rates (no inland point, or the port itself) follow, marked "Port rate · inland not included"; rates for another inland point are left out. Past MGL quotes are matched on their own receipt / delivery too, but those are never shown (they can be a client's door). Results are otherwise sorted by all-in price (ocean + surcharges not marked "included") and show validity, transit, free time and who saved the rate. Up to 3 results can be sent to **Freight Quotation**, which opens a new quotation with the route, equipment, carrier, buy rates and validity filled in (sell rates left for the user).
+
+**From a quotation.** *Find rates* (Carriers, rates & sailing schedule — FCL, LCL and OOG) opens Rate Search with the quotation's ports, place of receipt and final delivery (not a door address), container type and cargo-ready date, and searches straight away. *Add to MGL-…* brings up to 3 chosen rates back into **that** quotation: option 1 is filled only while it has no carrier and no prices; the others become carrier options (6 at most), each with option 1's origin / destination charges except those the rate prices itself. Nothing already typed is overwritten, a rate already in the quotation is not added twice, the valid-until date is shortened to the earliest rate end, and the user is warned when the rates are for another port or container type. *New quotation* still makes a separate quotation.
 
 **Rate history** charts every rate on a lane over the last 24 months (Search looks back 12 months for past MGL quotes) (contract, spot and past MGL quotes in different colours, with a table view). **Expiring soon** lists active rates that end within 7–60 days and how often MGL quoted that lane in the last 90 days.
 
@@ -440,7 +442,7 @@ Run `pg_dump -Fc mgl > mgl_$(date +%F).dump` nightly. The page's **Backup (.json
 
 | Method | Route | Purpose |
 |---|---|---|
-| GET | `/api/rates/search` | `?pol=&pod=&equipment=&date=&kinds=contract,spot&expired=1&history=1` |
+| GET | `/api/rates/search` | `?pol=&pod=&por=&fnd=&equipment=&date=&kinds=contract,spot&expired=1&history=1` (`por` / `fnd`: place of receipt / final delivery, free text or UN/LOCODE; each result has `port_only` when it does not cover the inland point asked) |
 | GET / POST | `/api/rates/sheets` | List sheets (`?q=&status=all`) / save a sheet with its rates (up to 20,000 rows) |
 | GET / DELETE | `/api/rates/sheets/:id` | One sheet with its rates / delete it |
 | GET | `/api/rates/replaceable` | Active contract sheets of a carrier (`?carrier=&contract_no=`) |
