@@ -95,6 +95,10 @@ quote = f'''
 
 <section class="card" id="c-cargo"><h2><span class="num">5</span>Cargo &amp; equipment</h2>
 <div id="eq-wrap"><div class="subhead" id="eq-title">Equipment</div><div id="eq-rows"></div><button class="btn btn-s" data-act="add-eq">＋ Add equipment line</button><div style="height:12px"></div></div>
+<div id="pk-wrap" hidden><div class="subhead pk-head"><span>Pieces &amp; dimensions</span><label class="pk-unit"><span class="sr">Units</span><select class="tin" id="pk-unit" aria-label="Units for dimensions and weight"><option value="cm">cm · kg</option><option value="in">inches · lb</option></select></label></div>
+<p class="hint pk-note">One line per piece size. Pieces, volume (CBM) and dimensions below are worked out from these lines; gross weight too, once every line has a weight per piece. Volumetric weight uses the IATA divisor 6000 (cm³ per kg).</p>
+<div class="tw"><table class="lt pkt"><thead><tr><th class="pk-i">#</th><th class="n">Pieces</th><th class="n" data-pkh="l">Length</th><th class="n" data-pkh="w">Width</th><th class="n" data-pkh="h">Height</th><th class="n" data-pkh="wt">Weight / piece</th><th class="n">CBM</th><th class="n">Volumetric kg</th><th class="pk-x"></th></tr></thead><tbody id="pk-rows"></tbody><tfoot id="pk-foot"></tfoot></table></div>
+<button class="btn btn-s" data-act="add-pk" style="margin-top:8px">＋ Add another piece size</button><div style="height:14px"></div></div>
 <div class="g g4">
 {f('Commodity', 'quote.commodity', req=True, cls='s2', ph='e.g. Auto parts, palletised')}
 {f('HS code', 'quote.hs', ph='e.g. 8708.99')}

@@ -306,13 +306,64 @@ function renderMode() {
   ph('free_o', tr ? 'e.g. 2' : 'e.g. 5'); ph('free_d', tr ? 'e.g. 2' : 'e.g. 14'); ph('transit', tr ? 'e.g. 2' : 'e.g. 28');
   hint('free_o', tr ? 'Then detention per hour' : 'Detention / storage'); hint('free_d', tr ? 'Then detention per hour' : 'Demurrage + detention');
   if (typeof renderOpts === 'function' && $('#opt-list')) renderOpts();
-  renderEq();
+  renderEq(); renderPk();
 }
 function renderEq() {
   const M = MODES[R.quote.mode]; if (!M.eq) return;
   R.quote.equipment = (R.quote.equipment || []).filter(e => M.eq.includes(e.type) || !e.type);
   if (!R.quote.equipment.length) R.quote.equipment = [{ qty: 1, type: M.defEq }];
   $('#eq-rows').innerHTML = R.quote.equipment.map((e, i) => `<div class="eqrow" data-ei="${i}"><input class="tin" type="number" min="1" data-e="qty" value="${esc(e.qty)}" aria-label="Quantity"><select class="tin" data-e="type" aria-label="Equipment type">${M.eq.map(t => `<option ${t === e.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><button class="rm" data-act="rm-eq" title="Remove" ${R.quote.equipment.length < 2 ? 'hidden' : ''}>✕</button></div>`).join('');
+}
+/* ---------- air: pieces & dimensions -> pieces, CBM, dimensions text and (when every line has a weight) gross weight ---------- */
+const PK_IN = 2.54, PK_LB = 0.45359237, VOL_KG = 166.67;     // VOL_KG: kg per CBM at the IATA divisor 6000 (the factor metrics() uses)
+const r3 = x => Math.round((x + Number.EPSILON) * 1000) / 1000, r1 = x => Math.round((x + Number.EPSILON) * 10) / 10;
+const blankPk = () => ({ pcs: '', l: '', w: '', h: '', wt: '' });
+const PK_KEYS = ['pcs', 'l', 'w', 'h', 'wt'];
+const nTxt = v => String(num(v));
+function pkCalc(q) {
+  const inch = q.pkUnit === 'in', f = inch ? PK_IN : 1, fw = inch ? PK_LB : 1, unit = inch ? 'in' : 'cm', wu = inch ? 'lb' : 'kg';
+  const rows = (q.pkgs || []).map(p => {
+    const pcs = num(p.pcs), l = num(p.l) * f, w = num(p.w) * f, h = num(p.h) * f, ok = pcs > 0 && l > 0 && w > 0 && h > 0, cbm = ok ? r3(pcs * l * w * h / 1e6) : 0;
+    return { p, pcs, l, w, h, ok, cbm, vkg: r1(cbm * VOL_KG), wt: num(p.wt) * fw, kg: pcs * num(p.wt) * fw, any: PK_KEYS.some(k => String(p[k] ?? '').trim()) };
+  });
+  const ok = rows.filter(r => r.ok), cbm = r3(ok.reduce((t, r) => t + r.cbm, 0)),   // total = the line CBMs as shown, so the table adds up
+    allWt = ok.length > 0 && ok.every(r => r.wt > 0);
+  const dims = ok.map(r => `${r.pcs} pcs @ ${nTxt(r.p.l)} x ${nTxt(r.p.w)} x ${nTxt(r.p.h)} ${unit}${num(r.p.wt) ? `, ${nTxt(r.p.wt)} ${wu} each` : ''}`).join('; ');
+  return { rows, ok, n: ok.length, pcs: ok.reduce((t, r) => t + r.pcs, 0), cbm, vkg: r1(cbm * VOL_KG), kg: allWt ? r1(ok.reduce((t, r) => t + r.kg, 0)) : null, someWt: ok.some(r => r.wt > 0), dims, unit, wu };
+}
+const pkOn = q => q.mode === 'AIR';
+/* copy the totals into the cargo fields; those fields turn read-only while the lines drive them */
+function pkSync() {
+  const q = R.quote, on = pkOn(q), k = on ? pkCalc(q) : null, drive = on && k.n > 0;
+  if (drive) { q.pcs = String(k.pcs); q.vol = String(k.cbm); q.dims = k.dims; if (k.kg != null) q.gross = String(k.kg); }
+  [['pcs', drive], ['vol', drive], ['dims', drive], ['gross', drive && k.kg != null]].forEach(([f, lock]) => {
+    const el = $(`[data-b="quote.${f}"]`); if (!el) return;
+    if (lock) el.value = q[f] ?? '';
+    el.readOnly = lock; el.title = lock ? 'Worked out from Pieces & dimensions' : '';
+  });
+}
+function pkFoot(k) {
+  return `<tr><td></td><td class="n amt">${k.pcs || '—'}</td><td colspan="3" class="n" style="color:var(--muted);font-weight:600">Totals${k.n ? ` · ${k.n} size${k.n > 1 ? 's' : ''}` : ''}</td><td class="n amt">${k.kg != null ? k.kg.toLocaleString() + ' kg' : k.someWt ? '<span style="color:var(--muted);font-weight:500">add on every line</span>' : '—'}</td><td class="n amt">${k.n ? k.cbm.toFixed(3) : '—'}</td><td class="n amt">${k.n ? k.vkg.toLocaleString() : '—'}</td><td></td></tr>`;
+}
+function renderPk() {
+  const q = R.quote, on = pkOn(q); $('#pk-wrap').hidden = !on;
+  if (!on) { pkSync(); return; }
+  if (!Array.isArray(q.pkgs) || !q.pkgs.length) q.pkgs = [blankPk()];
+  const k = pkCalc(q), U = { l: k.unit, w: k.unit, h: k.unit, wt: k.wu }, lab = { l: 'Length', w: 'Width', h: 'Height', wt: 'Weight / piece' };
+  $('#pk-unit').value = k.unit;
+  $$('[data-pkh]').forEach(th => th.textContent = `${lab[th.dataset.pkh]} (${U[th.dataset.pkh]})`);
+  const inp = (i, f, v, step) => `<input class="tin" type="number" min="0" step="${step}" inputmode="decimal" data-pk="${f}" value="${esc(v ?? '')}" aria-label="${lab[f] || 'Pieces'}, line ${i + 1}">`;
+  $('#pk-rows').innerHTML = q.pkgs.map((p, i) => { const r = k.rows[i];
+    return `<tr data-pi="${i}"><td class="pk-i">${i + 1}</td><td class="n">${inp(i, 'pcs', p.pcs, 1)}</td><td class="n">${inp(i, 'l', p.l, 'any')}</td><td class="n">${inp(i, 'w', p.w, 'any')}</td><td class="n">${inp(i, 'h', p.h, 'any')}</td><td class="n">${inp(i, 'wt', p.wt, 'any')}</td><td class="n amt pk-cbm">${r.ok ? r.cbm.toFixed(3) : '—'}</td><td class="n amt pk-vkg">${r.ok ? r.vkg.toLocaleString() : '—'}</td><td><button class="rm" data-act="rm-pk" title="Remove line ${i + 1}" aria-label="Remove line ${i + 1}" ${q.pkgs.length < 2 ? 'hidden' : ''}>✕</button></td></tr>`; }).join('');
+  $('#pk-foot').innerHTML = pkFoot(k);
+  pkSync();
+}
+/* after typing in a line: refresh the worked-out cells only, so the cursor stays put */
+function pkUpdate() {
+  const q = R.quote, k = pkCalc(q);
+  $$('#pk-rows tr').forEach((tr, i) => { const r = k.rows[i]; if (!r) return; tr.querySelector('.pk-cbm').textContent = r.ok ? r.cbm.toFixed(3) : '—'; tr.querySelector('.pk-vkg').textContent = r.ok ? r.vkg.toLocaleString() : '—'; });
+  $('#pk-foot').innerHTML = pkFoot(k);
+  pkSync(); renderMetrics(); updCharges(); renderSummary(); save();
 }
 /* ---------- carrier options & sailing schedule ---------- */
 const blankSail = () => ({ vessel: '', voyage: '', cutoff: '', etd: '', eta: '' });
@@ -532,7 +583,7 @@ function docHTML(type = 'quote', rec = R) {
   const head = `<div class="lh"><div class="brand">${logo ? `<img src="${logo}" alt="${esc(co.name)}">` : `<h2>${esc(co.name)}</h2>`}${addrLines(co.addr).length ? `<div>${addrLines(co.addr).map(esc).join('<br>')}</div>` : ''}${co.phone || co.email ? `<div>${esc([co.phone, co.email].filter(Boolean).join(' · '))}</div>` : ''}${co.web ? `<div><a href="${esc(webUrl(co.web))}" target="_blank" rel="noopener">${esc(co.web)}</a></div>` : ''}${co.lic ? `<div style="font-size:11px;color:#667085">${esc(co.lic)}</div>` : ''}</div>
 <div class="t"><h3>FREIGHT QUOTATION</h3><div class="mono"><b>${qno(rec)}</b></div><div>MGL Ref: <span class="mono">${esc(rec.ref)}</span></div><div>Date: ${fmtD(q.date)}</div><div><b>Valid until: ${fmtD(q.valid)}</b></div></div></div>`;
   const parties = `<div class="two"><div class="box"><h4>Prepared for</h4><b>${esc(c.company || '')}</b><br>${esc(c.contact || '')}${c.contact ? '<br>' : ''}${esc(c.addr || '').replace(/\n/g, '<br>')}<br>${esc(c.email || '')} ${esc(c.phone || '')}</div>
-<div class="box"><h4>Shipment</h4><b>${esc(modeName(q))}</b> · ${esc(q.scope || '')}${q.incoterm ? ` · ${esc(q.incoterm)} ${esc(q.inco_place || '')}` : ''}<br>${esc(q.commodity || '')}${q.hs ? ` (HS ${esc(q.hs)})` : ''}${q.dg ? ` · <b>DG</b> class ${esc(q.imo || '?')} ${esc(q.un || '')}` : ''}<br>${esc(eqSummary(rec))}${x.kg ? ` · ${x.kg.toLocaleString()} kg` : ''}${x.cbm ? ` · ${x.cbm} CBM` : ''}</div></div>`;
+<div class="box"><h4>Shipment</h4><b>${esc(modeName(q))}</b> · ${esc(q.scope || '')}${q.incoterm ? ` · ${esc(q.incoterm)} ${esc(q.inco_place || '')}` : ''}<br>${esc(q.commodity || '')}${q.hs ? ` (HS ${esc(q.hs)})` : ''}${q.dg ? ` · <b>DG</b> class ${esc(q.imo || '?')} ${esc(q.un || '')}` : ''}<br>${esc(eqSummary(rec))}${x.kg ? ` · ${x.kg.toLocaleString()} kg` : ''}${x.cbm ? ` · ${x.cbm} CBM` : ''}${q.dims ? `<br>${esc(q.dims)}` : ''}</div></div>`;
   const kv = (k, v) => v ? `<div><small>${k}</small>${esc(v)}</div>` : '';
   const pad4 = h => h + '<div></div>'.repeat((4 - (h.match(/<div><small>/g) || []).length % 4) % 4);   // full rows, so the grid stays rectangular
   const LL = LB(q), tr = isTruck(q);
@@ -936,6 +987,8 @@ function healthCheck() {
   const dl = daysTo(q.valid); if (dl != null && dl < 0) add('e', 'Validity date has passed — revise before sending', 'quote.valid'); else if (dl != null && dl > 31 && q.rate_type === 'Spot') add('w', 'Spot rate valid for over 31 days — carriers rarely hold spot rates that long', 'quote.valid');
   if (['FCL', 'OOG'].includes(q.mode) && !x.cont) add('e', 'No containers entered', '#c-cargo');
   if (q.mode === 'AIR' && !(x.kg && x.cbm)) add('w', 'Enter both weight and volume — air is charged on chargeable weight', 'quote.vol');
+  if (q.mode === 'AIR') { const k = pkCalc(q); k.rows.forEach((r, i) => { if (r.any && !r.ok) add('w', `Pieces & dimensions line ${i + 1} is incomplete — enter pieces, length, width and height`, '#c-cargo'); });
+    if (k.someWt && k.kg == null) add('w', 'Weight per piece is on some lines only — add it to every line, or the gross weight stays as typed', '#c-cargo'); }
   if (['LCL', 'BB'].includes(q.mode) && !(x.kg || x.cbm)) add('w', 'Enter weight and volume — W/M charges depend on them', 'quote.gross');
   if (q.mode === 'OOG' && !q.dims) add('w', 'OOG needs cargo dimensions — carriers will not confirm without them', 'quote.dims');
   if (q.dg && !(q.imo && q.un)) add('e', 'DG ticked but IMO class / UN number missing', 'quote.imo');
@@ -1143,7 +1196,7 @@ function toBookingDraft() {
     contract: q.rate_type === 'Contract' ? '' : '', contact_name: q.sales || '', contact_email: S.company.email || '', notify_me: true,
     containers: q.mode === 'FCL' ? q.equipment.map(e => ({ qty: e.qty, type: e.type })) : [{}], oog: q.mode === 'OOG' ? q.equipment.map(e => ({ qty: e.qty, type: e.type, notes: q.dims })) : [{}],
     roro: q.mode === 'RORO' ? q.equipment.map(e => ({ qty: e.qty, type: e.type })) : [{}], bb: q.mode === 'BB' ? [{ desc: q.commodity, pcs: q.pcs, notes: q.dims }] : [{}],
-    air: q.mode === 'AIR' ? [{ pcs: q.pcs }] : [{}], truck: q.mode === 'TRUCK' ? q.equipment.map(e => ({ qty: e.qty, type: e.type, miles: q.miles || '', stops: q.via || '' })) : [{}],
+    air: q.mode === 'AIR' ? (() => { const k = pkCalc(q); return k.n ? k.ok.map(r => ({ pcs: String(r.pcs), l: String(r1(r.l)), w: String(r1(r.w)), h: String(r1(r.h)), wt: r.wt ? String(r1(r.wt)) : '' })) : [{ pcs: q.pcs }]; })() : [{}], truck: q.mode === 'TRUCK' ? q.equipment.map(e => ({ qty: e.qty, type: e.type, miles: q.miles || '', stops: q.via || '' })) : [{}],
     ...(() => { const s = isTruck(q) ? null : (optsOf(q)[0].sailings || []).find(sailFilled); return s ? { vessel: s.vessel || '', voyage: s.voyage || '', etd: s.etd || '', eta: s.eta || '' } : {}; })(),
     carrier_name: q.carrier || '', pickup_addr: q.mode === 'TRUCK' ? q.receipt || '' : '', delivery_addr: q.mode === 'TRUCK' ? q.delivery || '' : '', comments: `Ref quotation ${qno()}.${q.mode === 'LCL' ? ' LCL shipment: ' + x.wm + ' W/M.' : ''}`,
     cargo: [{ hs: q.hs || '', desc: q.commodity || '', gross: q.gross || '', wunit: 'KG', vol: q.vol || '', vunit: 'CBM', pkgs: q.pcs || '', haz: !!q.dg, un: q.un || '', imo: q.imo || '' }] };
@@ -1168,6 +1221,8 @@ document.addEventListener('input', e => {
     if (el.dataset.o) { o[el.dataset.o] = el.value; if (el.dataset.o === 'carrier') { const nm = $(`.opt[data-oi="${oi}"] .opt-name`); if (nm) nm.textContent = el.value; } }
     else { const tr = el.closest('[data-si]'), s = o.sailings[+tr.dataset.si]; s[el.dataset.sl] = el.value; if (['etd', 'eta'].includes(el.dataset.sl)) { const d = sailDays(s); tr.querySelector('.tt').textContent = d != null ? d + ' days' : ''; } }
     renderSummary(); save(); }
+  if (el.dataset.pk) { const i = +el.closest('[data-pi]').dataset.pi; if (R.quote.pkgs?.[i]) { R.quote.pkgs[i][el.dataset.pk] = el.value; pkUpdate(); } }
+  if (el.id === 'pk-unit') { R.quote.pkUnit = el.value === 'in' ? 'in' : 'cm'; renderPk(); pkUpdate(); }
   if (el.dataset.e) { const i = +el.closest('[data-ei]').dataset.ei; R.quote.equipment[i][el.dataset.e] = el.dataset.e === 'qty' ? el.value : el.value; renderMetrics(); updCharges(); renderSummary(); save(); }
   if (el.dataset.c) { const r = arrOf(+el.closest('.chgt').dataset.oi)[+el.closest('tr').dataset.i], k = el.dataset.c;
     if (k === 'code') { const c = CCM[el.value]; const oldDef = CCM[r.code]?.name; r.code = el.value; if (c) { if (!r.desc || r.desc === oldDef) { r.desc = c.name; el.closest('tr').querySelector('[data-c=desc]').value = c.name; } r.basis = c.basis; el.closest('tr').querySelector('[data-c=basis]').value = c.basis; } }
@@ -1210,6 +1265,8 @@ document.addEventListener('click', async e => {
     case 'st-pullset': try { const j = await api('GET', '/settings'); if (j.settings) { const keep = { storage: S.storage, qb: { key: S.qb.key }, ai: { key: S.ai.key } }; S = merge(merge(clone(DEF_S), j.settings), keep); upgradeCompany(S); saveS(); renderSettings(); renderAll(); toast('Company-wide settings loaded', 'ok'); } else toast('No shared settings on the server yet'); } catch (e) { toast('Failed: ' + e.message, 'err'); } break;
     case 'copyref': copy(R.ref); break;
     case 'revise': { const snap = clone(R.quote); delete snap.revs; R.quote.revs = [...(R.quote.revs || []), { ...snap, archived: new Date().toISOString() }]; R.quote.rev = (R.quote.rev || 1) + 1; R.quote.status = 'Draft'; R.quote.date = today(); R.quote.valid = addDays(today(), num(S.validity[R.quote.mode]) || 14); R.quote.qb_est_id = ''; R.quote.sent_at = ''; R.quote.sent_log = []; save(true); renderAll(); toast(`Revision ${qno()} created — ${R.ref}-Q${R.quote.rev - 1} kept in history`, 'ok'); break; }
+    case 'add-pk': R.quote.pkgs = [...(R.quote.pkgs || []), blankPk()]; renderPk(); $(`#pk-rows tr[data-pi="${R.quote.pkgs.length - 1}"] [data-pk="pcs"]`)?.focus(); save(); break;
+    case 'rm-pk': R.quote.pkgs.splice(+b.closest('[data-pi]').dataset.pi, 1); renderPk(); pkUpdate(); break;
     case 'add-eq': R.quote.equipment.push({ qty: 1, type: MODES[R.quote.mode].eq[0] }); renderEq(); renderMetrics(); updCharges(); renderSummary(); save(); break;
     case 'scope-add': { const n = scopeNeeds(); let k = 0; n.sets.forEach(a => { n.add.forEach(c => { if (!a.some(r => r.code === c)) { a.push(newLine(c)); k++; } }); a.sort((x, y) => 'OFD'.indexOf(x.sec) - 'OFD'.indexOf(y.sec)); });
       $('#scope-sug').hidden = true; renderOpts(); renderSummary(); renderStages(); save(); toast(`Added ${k} line(s) — enter the buy and sell rates for each carrier`, 'ok'); $('#c-carriers').scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
