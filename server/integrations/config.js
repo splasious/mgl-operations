@@ -34,7 +34,7 @@ const SECTIONS = {
     { k: 'qbo.item_map', label: 'Charge code → QuickBooks item', json: true }] },
   ai: { title: 'AI assistant', fields: [
     { k: 'ai.key', env: 'ANTHROPIC_API_KEY', label: 'Anthropic API key', secret: true },
-    { k: 'ai.model', env: 'AI_MODEL', label: 'Model', ph: 'claude-sonnet-5-5', def: 'claude-sonnet-5-5' }] },
+    { k: 'ai.model', env: 'AI_MODEL', label: 'Model', ph: 'claude-opus-5-5', def: 'claude-opus-5-5' }] },
   inttra: { title: 'INTTRA (e2open)', fields: [
     { k: 'inttra.url', env: 'INTTRA_API_URL', label: 'Shipping-instruction API address', url: true, ph: 'https://…' },
     { k: 'inttra.token', env: 'INTTRA_API_TOKEN', label: 'API token', secret: true },

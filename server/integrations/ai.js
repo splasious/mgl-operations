@@ -1,6 +1,37 @@
-/* AI assistant proxy — the Anthropic key comes from API & Integrations (or ANTHROPIC_API_KEY in the .env) and never reaches a browser. */
+/* AI assistant proxy — the Anthropic key comes from API & Integrations (or ANTHROPIC_API_KEY in the .env) and never reaches a browser.
+ * Calls go through the official Anthropic SDK. Default model: Claude Opus 5.5 (change it in API & Integrations → AI assistant). */
 'use strict';
+const SDK = require('@anthropic-ai/sdk'), Anthropic = SDK.default || SDK;
+const DEFAULT_MODEL = 'claude-opus-5-5';
+/* models that take output_config.effort, and those that accept server-side refusal fallbacks ("default" routing) */
+const EFFORT_OK = /^claude-(fable|mythos|opus|sonnet|haiku)-5|^claude-opus-4-[678]|^claude-sonnet-4-6/;
+const FALLBACK_OK = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
+const FILE_TYPES = { 'application/pdf': 'document', 'image/png': 'image', 'image/jpeg': 'image', 'image/webp': 'image', 'image/gif': 'image' };
+const RATE_SYS = 'You are a meticulous ocean freight pricing analyst at a US export freight forwarder. Copy figures exactly as written in the source; never invent, estimate or convert numbers.';
 module.exports = function ai(app, { CFG, wrap }) {
+let client = null, clientKey = null;
+/* one request to Claude: streamed (long extractions stay under HTTP time limits), effort set explicitly, refusals handled */
+async function ask({ system, content, maxTokens = 16000, effort = 'medium' }) {
+  const key = await CFG.get('ai.key'); if (!key) { const e = new Error('The AI assistant is not set up yet — Management: API & Integrations → AI assistant'); e.status = 501; throw e; }
+  if (!client || clientKey !== key) { client = new Anthropic({ apiKey: key }); clientKey = key; }
+  const model = (await CFG.get('ai.model')) || DEFAULT_MODEL;
+  const params = { model, max_tokens: maxTokens, system, messages: [{ role: 'user', content }] };
+  if (EFFORT_OK.test(model)) params.output_config = { effort };
+  if (FALLBACK_OK.has(model)) { params.betas = ['server-side-fallback-2026-07-01']; params.fallbacks = 'default'; }   // a declined request is re-run on Anthropic's recommended fallback model
+  let msg;
+  try { msg = await client.beta.messages.stream(params).finalMessage(); }
+  catch (e) {
+    const m = e instanceof Anthropic.AuthenticationError ? 'The AI key was rejected — check API & Integrations → AI assistant'
+      : e instanceof Anthropic.RateLimitError ? 'The AI service is busy — please try again in a minute'
+      : e instanceof Anthropic.BadRequestError ? 'The AI could not read this request: ' + e.message
+      : e instanceof Anthropic.APIError ? `AI service error (${e.status || 'network'}): ${e.message}` : 'AI request failed: ' + e.message;
+    CFG.status('ai', false, m); const x = new Error(m); x.status = 502; throw x;
+  }
+  if (msg.stop_reason === 'refusal') { const x = new Error('The AI declined this request'); x.status = 422; throw x; }
+  CFG.status('ai', true, 'Working');
+  return { text: msg.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim(), truncated: msg.stop_reason === 'max_tokens', model: msg.model };
+}
+const jsonOf = text => JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
 const AI_SYS = 'You are a senior freight forwarding pricing assistant for Miami Global Line (Miami, USA). Be precise, concise and commercially careful. Never invent rates.';
 app.post('/api/ai', wrap(async (req, res) => {
   const { task, payload = {} } = req.body || {};
@@ -42,15 +73,25 @@ app.post('/api/ai', wrap(async (req, res) => {
   else if (task === 'inv_review') prompt = `You are the billing controller of a US freight forwarder (Miami Global Lines). Review this customer invoice before it is sent. List concrete problems only, most important first, as short bullets: charges quoted but not invoiced or invoiced but not quoted, amounts differing from the accepted quotation, sold below cost or thin margin, wrong currency/FX, missing booking / B/L / container references, terms and due date, duplicate billing, wrong customer or email IDs, and whether a lumpsum or breakup presentation hides anything the customer will dispute. End with one line "Ready to send: yes/no". Plain text. Never invent numbers.\n\nINVOICE:\n${JSON.stringify(payload.invoice)}\n\nTOTALS:\n${JSON.stringify(payload.totals)}\n\nACCEPTED QUOTATION:\n${JSON.stringify(payload.quote)}\n\nBUILT-IN CHECKS:\n${JSON.stringify(payload.checks)}`;
   else if (task === 'inv_reminder') prompt = `Write a ${payload.tone === 'final' ? 'final-notice' : payload.tone === 'firm' ? 'firm' : 'friendly'} payment reminder email (plain text body only, no subject) from ${payload.company} accounts receivable${payload.sender ? ' signed by ' + payload.sender : ''}. Use the customer's payment history to set the tone (a good payer gets a lighter touch). Keep every number, date, invoice/booking/B/L/container reference and link exactly as given; mention the late-fee terms: "${payload.terms}". Ask for remittance details if already paid.\n\nINVOICE:\n${JSON.stringify(payload.invoice)}\n\nCUSTOMER HISTORY:\n${JSON.stringify(payload.history)}`;
   else if (task === 'inv_ask') prompt = `Answer the accounts team's question using only this invoice / receivables data (today is ${payload.today}). Show the figures you used; say if the data cannot answer it.\n\nQUESTION: ${payload.question}\n\nDATA:\n${JSON.stringify({ invoices: payload.invoices, ready_to_invoice: payload.ready })}`;
+  else if (task === 'rate_map_columns') {   // Rate Search: which spreadsheet column is which rate field
+    const out = await ask({ system: RATE_SYS, maxTokens: 8000, effort: 'low', content: `These are the column headers and first rows of a carrier ${payload.kind === 'spot' ? 'spot quote' : 'contract rate sheet'}. Map every header to one of these field keys, or "" if it matches none. Reply with ONLY JSON {"mapping": {"<header>": "<field key or empty string>"}}. Use a field key at most once, except "surcharge" which can be used for several surcharge columns (BAF, LSS, PSS, EBS …). Rate columns per container size map to rate_20GP, rate_40GP, rate_40HC, rate_45HC, rate_20RF, rate_40RH; one rate column with a separate equipment column maps to "rate".\n\nFIELDS:\n${JSON.stringify(payload.fields)}\n\nHEADERS:\n${JSON.stringify(payload.headers)}\n\nSAMPLE ROWS:\n${JSON.stringify((payload.samples || []).slice(0, 8))}` });
+    try { return res.json(jsonOf(out.text)); } catch (e) { return res.json({ mapping: {} }); }
+  }
+  else if (task === 'rate_extract') {   // Rate Search: read rates from a PDF / screenshot / pasted text
+    const f = payload.file, blocks = [];
+    if (f) {
+      const kind = FILE_TYPES[f.media_type]; if (!kind) return res.status(400).json({ error: 'Attach a PDF, PNG, JPG, WEBP or GIF file' });
+      if (typeof f.data !== 'string' || f.data.length > 6e6 || /[^A-Za-z0-9+/=]/.test(f.data)) return res.status(400).json({ error: 'The file is too large — use a file under 4 MB, or upload the Excel version of the rate sheet' });
+      blocks.push({ type: kind, source: { type: 'base64', media_type: f.media_type, data: f.data } });
+    }
+    const text = String(payload.text || '').slice(0, 200000); if (!f && !text.trim()) return res.status(400).json({ error: 'Paste the rate text or attach a file' });
+    blocks.push({ type: 'text', text: `${text ? 'TEXT:\n' + text + '\n\n' : ''}Extract every ocean freight rate from this carrier ${payload.kind === 'spot' ? 'spot quote' : 'contract rate sheet'}${payload.carrier ? ' (carrier: ' + String(payload.carrier).slice(0, 60) + ')' : ''}. Today is ${String(payload.today || '').slice(0, 10)}. Reply with ONLY a JSON object:\n{"meta": {"carrier": "", "contract_no": "", "valid_from": "YYYY-MM-DD", "valid_to": "YYYY-MM-DD"}, "rates": [{"pol": "", "pod": "", "place_of_receipt": "", "final_destination": "", "via": "", "equipment": "", "rate": 0, "currency": "USD", "surcharges": [{"code": "", "amount": 0, "included": false}], "transit_days": 0, "free_days_origin": 0, "free_days_dest": 0, "commodity": "", "valid_from": "", "valid_to": "", "remarks": ""}]}\nRules: one entry per port pair and equipment size. Ports exactly as written, with the UN/LOCODE in brackets when the document shows it. Equipment as 20GP, 40GP, 40HC, 45HC, 20RF, 40RH, 20OT, 40OT, 20FR, 40FR or LCL. "rate" is the base ocean freight per container (per W/M for LCL) as a plain number. List surcharges with "included": true when the document says they are included in the rate. Dates as YYYY-MM-DD. Leave a field empty or 0 when the document does not state it — never guess.` });
+    const out = await ask({ system: RATE_SYS, content: blocks, maxTokens: 32000, effort: 'medium' });
+    try { const j = jsonOf(out.text); return res.json({ meta: j.meta || {}, rates: Array.isArray(j.rates) ? j.rates.slice(0, 3000) : [], truncated: out.truncated }); }
+    catch (e) { return res.status(422).json({ error: out.truncated ? 'The document is too long to read in one go — upload the Excel version, or split the PDF' : 'The AI could not read rates from this document' }); }
+  }
   else return res.status(400).json({ error: 'Unknown task' });
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: (await CFG.get('ai.model')) || 'claude-sonnet-5-5', max_tokens: task === 'mis_insights' || task === 'mis_ask' ? 2500 : 1500, system: AI_SYS, messages: [{ role: 'user', content: prompt }] })
-  });
-  const j = await r.json();
-  if (!r.ok) { CFG.status('ai', false, j.error?.message || 'HTTP ' + r.status); return res.status(502).json({ error: j.error?.message || 'AI request failed' }); }
-  CFG.status('ai', true, 'Working');
-  const text = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+  const { text } = await ask({ system: AI_SYS, content: prompt, maxTokens: 16000, effort: 'medium' });
   if (task === 'crm_map_columns' || task === 'crm_search' || task === 'mis_build_report') { try { return res.json(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))); } catch (e) { return res.json({}); } }
   if (task === 'bl_extract') { try { return res.json(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))); } catch (e) { return res.json({ fields: {}, ctr: [] }); } }
   if (task === 'dr_extract') { try { return res.json(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))); } catch (e) { return res.json({ fields: {}, rows: [] }); } }
@@ -59,14 +100,9 @@ app.post('/api/ai', wrap(async (req, res) => {
 }));
 /* API & Integrations → Test */
 async function test() {
-  const key = await CFG.get('ai.key'); if (!key) return { ok: false, message: 'No API key set' };
-  try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: (await CFG.get('ai.model')) || 'claude-sonnet-5-5', max_tokens: 5, messages: [{ role: 'user', content: 'Reply with OK' }] }) });
-    const j = await r.json().catch(() => ({}));
-    const out = r.ok ? { ok: true, message: 'Working — model ' + (j.model || 'ok') } : { ok: false, message: j.error?.message || 'HTTP ' + r.status };
-    CFG.status('ai', out.ok, out.message); return out;
-  } catch (e) { CFG.status('ai', false, e.message); return { ok: false, message: e.message }; }
+  if (!(await CFG.get('ai.key'))) return { ok: false, message: 'No API key set' };
+  try { const r = await ask({ system: 'Reply with the single word OK.', content: 'Test', maxTokens: 1024, effort: 'low' }); return { ok: true, message: 'Working — model ' + r.model }; }
+  catch (e) { return { ok: false, message: e.message }; }
 }
 return { test };
 };

@@ -777,6 +777,8 @@ app.post('/api/invoices/:id/email', wrap(async (req, res) => {
 const AI = require('./integrations/ai')(app, { CFG, wrap });
 /* API & Integrations module: settings, tests, QuickBooks connection (server/integrations/admin.js) */
 require('./integrations/admin')(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, wrap, AUTH, hit: require('./auth').hit });
+/* Rate Search & History: shared contract / spot rate library (server/rates.js) */
+require('./rates')(app, { pool, wrap, tx });
 
 /* start-up: (optional) migrate, check the security role, first admin, (optional) demo data — once per process */
 let READY = null;

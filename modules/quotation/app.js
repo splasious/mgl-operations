@@ -1271,10 +1271,40 @@ function locKind(k) {
   return 'any';
 }
 if (window.LocPick) ['receipt', 'pol', 'pod', 'delivery', 'via'].forEach(k => LocPick.attach($(`[data-b="quote.${k}"]`), { kind: () => locKind(k) }));
+/* ======================= from Rate Search & History ======================= */
+/* The rate page leaves up to 3 chosen rates in localStorage and opens /quotation.html#from-rates:
+   a new quotation is created with the lane, carrier, transit / free time and buy rates filled in (selling rates are yours). */
+function ratePick() {
+  if (location.hash !== '#from-rates') return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  const p = LS.get('mgl_rate_pick', null); try { localStorage.removeItem('mgl_rate_pick'); } catch (e) {}
+  return p && Date.now() - p.at < 30 * 60e3 && Array.isArray(p.rates) && p.rates.length ? p : null;
+}
+function fromRates(p) {
+  const rs = p.rates.slice(0, 3), r0 = rs[0], lcl = r0.equipment === 'LCL', basis = lcl ? 'Per W/M' : 'Per container';
+  const eqOf = code => { for (const m of ['FCL', 'OOG']) { const e = (MODES[m].eq || []).find(x => x.endsWith('(' + code + ')')); if (e) return { mode: m, type: e }; } return lcl ? { mode: 'LCL' } : { mode: 'FCL', type: MODES.FCL.defEq }; };
+  const e0 = eqOf(r0.equipment);
+  const lbl = (name, code) => !name ? (code || '') : /\([A-Z]{2}[A-Z0-9]{3}\)$/.test(name) ? name : code ? `${name} (${code})` : name;
+  const line = (code, buy, desc) => { const c = CCM[code]; return { sec: c ? c.sec : 'F', code, desc: desc || (c ? c.name : code + ' surcharge'), basis: c && c.basis !== 'Per container' ? c.basis : basis, qty: '', cur: 'USD', buy: String(buy), sell: '' }; };
+  const charges = r => [line('OFR', r.ocean, 'Ocean freight'), ...(r.surcharges || []).filter(s => !s.included && +s.amount > 0).map(s => line(String(s.code).toUpperCase().slice(0, 12), s.amount))];
+  const src = r => (r.source === 'history' ? `past MGL quote ${r.quote_date || ''}` : r.source === 'contract' ? `contract ${r.contract_no || ''}`.trim() : 'spot quote') + (r.source !== 'history' && r.valid_to ? `, valid to ${r.valid_to}` : '');
+  const route = r => r.via ? 'Transshipment' : 'Direct', s = v => v == null ? '' : String(v);
+  const q = { mode: e0.mode, dir: 'Export', scope: MODES[e0.mode].scopes[0], rate_type: r0.source === 'contract' ? 'Contract' : 'Spot', currency: 'USD',
+    pol: lbl(r0.pol_name, r0.pol), pod: lbl(r0.pod_name, r0.pod), receipt: r0.place_of_receipt || '', delivery: r0.final_destination || '',
+    carrier: r0.carrier_name || '', routing: route(r0), via: r0.via || '', transit: s(r0.transit_days), free_o: s(r0.free_days_origin), free_d: s(r0.free_days_dest),
+    commodity: r0.commodity && !/^(fak|general cargo|all)$/i.test(r0.commodity) ? r0.commodity : '', ready: p.date || '', charges: charges(r0),
+    internal: 'From Rate Search: ' + rs.map(r => `${r.carrier_name} ${src(r)} — all-in USD ${r.all_in}`).join(' | ') };
+  if (e0.type) q.equipment = [{ qty: 1, type: e0.type }];
+  if (rs.length > 1) q.options = [{ sailings: [] }, ...rs.slice(1).map(r => ({ carrier: r.carrier_name || '', routing: route(r), via: r.via || '', frequency: '', transit: s(r.transit_days), free_o: s(r.free_days_origin), free_d: s(r.free_days_dest), charges: charges(r), rate: '', note: '', sailings: [] }))];
+  return { ref: 'Rate Search', client: { terms: 'Net 30' }, quote: q, valid: rs.map(r => r.valid_to).filter(Boolean).sort()[0] || '' };
+}
 (async function boot() {
+  const pick = ratePick();
   if (apiOn()) await syncFromServer(true);
+  if (pick) { const fr = fromRates(pick); await newJob(fr); if (R && fr.valid && fr.valid >= today() && fr.valid < R.quote.valid) { R.quote.valid = fr.valid; renderAll(); save(true); } }
   const last = LS.get('mgl_last', null);
-  if (last && FILES[last]) load(last);
+  if (R) { /* new quotation from Rate Search */ }
+  else if (last && FILES[last]) load(last);
   else { const any = Object.keys(FILES).sort().pop(); if (any) load(any); else await newJob(); }
   if (!R) { R = blank('OFFLINE'); renderAll(); toast('Server unreachable and no copy in this browser — check your connection and try again', 'err'); }
   refreshLists(); show('quote'); setStatus();

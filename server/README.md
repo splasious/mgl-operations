@@ -139,7 +139,7 @@ All routes need a signed-in session (cookie from `/api/auth/login`). The signed-
 | GET/PUT | `/api/settings` | Company-wide page settings (secrets are stripped) |
 | POST | `/api/email` | Email the quotation PDF `{mglRef, to[], cc[], subject, text, filename, pdfBase64}` |
 | POST | `/api/qbo` | QuickBooks: `{action:'ping'}` or `{action:'createEstimate', mglRef, payload}` |
-| POST | `/api/ai` | AI assistant tasks: `extract_inquiry`, `draft_quote_email`, `ask`, `ping` |
+| POST | `/api/ai` | AI assistant tasks: `extract_inquiry`, `draft_quote_email`, `ask`, `ping`; Rate Search uses `rate_map_columns` and `rate_extract` |
 
 ## 4a. API & Integrations — one place for every outside connection
 
@@ -412,6 +412,40 @@ AI tasks on `/api/ai`: `inv_review`, `inv_reminder` (friendly, firm or final ton
 ## 14. Backups
 
 Run `pg_dump -Fc mgl > mgl_$(date +%F).dump` nightly. The page's **Backup (.json)** button is a convenience, not a replacement.
+
+## 15. Rate Search & History
+
+`/rates.html` (tile on the Portal) keeps **one rate library for Miami and Mumbai**. Every signed-in user can search it, add to it and see who saved what. All amounts are **USD**; rows in another currency are skipped on import and the count is shown.
+
+**Where the rates come from**
+
+| Source | How it gets in |
+|---|---|
+| Carrier **contract** sheets | *Upload contract sheet*: Excel (.xlsx) or CSV. Columns are matched automatically (origin, destination, 20GP/40GP/40HC… columns, surcharge columns such as BAF / LSS, validity dates, transit, free time, via, commodity); anyone can correct a match. PDFs and photos are read by the AI assistant (about 10 pages at a time, files under 4 MB). |
+| Carrier **spot** quotes | *Save a spot rate*: type it, paste the text from the carrier's site or email, or paste a screenshot (Ctrl+V) for the AI to read. Spot rates without a date stay valid for 7 days. |
+| **Past MGL quotes** | Read live from Freight Quotation (sent or accepted FCL/LCL quotes, current revision, one container type): the buy rate per container, carrier, transit and who quoted it. The customer and the sell price are never shown here. |
+
+**Ports.** Every rate is stored against a UN/LOCODE (e.g. `USEWR`, `INNSA`). Names in a carrier's sheet are matched against the UN/LOCODE list; ones the system cannot settle (e.g. "NEW YORK/NEWARK", "JNPT", "CHARLESTON") are shown for a person to choose, and that choice is remembered for everyone in `mgl.port_alias`, so the next upload of that carrier's sheet needs no work.
+
+**New amendment of a contract.** When a sheet is uploaded for a carrier that already has an active sheet, the user can mark the older one as replaced. Replaced rates drop out of Search but stay in Rate history. Deleting a sheet brings back the sheets it replaced. A sheet can be deleted by the person who saved it, a Team Director or Management.
+
+**Search** by origin and destination (a port, or a 2-letter country code such as `US` for every port in it), equipment and cargo-ready date. Results are sorted by all-in price (ocean + surcharges not marked "included") and show validity, transit, free time and who saved the rate. Up to 3 results can be sent to **Freight Quotation**, which opens a new quotation with the route, equipment, carrier, buy rates and validity filled in (sell rates left for the user).
+
+**Rate history** charts every rate on a lane over the last 24 months (Search looks back 12 months for past MGL quotes) (contract, spot and past MGL quotes in different colours, with a table view). **Expiring soon** lists active rates that end within 7–60 days and how often MGL quoted that lane in the last 90 days.
+
+**Tables** (`sql/015_mgl_rates.sql`): `mgl.rate_sheet` (one per uploaded sheet or spot quote: kind, carrier, contract no., validity, status active / replaced, saved by), `mgl.rate` (one row per lane and container type: ports, equipment, ocean, surcharges JSON, all-in, transit, free time, validity), `mgl.port_alias` (name in a carrier's sheet → UN/LOCODE). Saving and deleting are written to `mgl.audit_log` (`RATE_SHEET_SAVED`, `RATE_SHEET_DELETED`).
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/rates/search` | `?pol=&pod=&equipment=&date=&kinds=contract,spot&expired=1&history=1` |
+| GET / POST | `/api/rates/sheets` | List sheets (`?q=&status=all`) / save a sheet with its rates (up to 20,000 rows) |
+| GET / DELETE | `/api/rates/sheets/:id` | One sheet with its rates / delete it |
+| GET | `/api/rates/replaceable` | Active contract sheets of a carrier (`?carrier=&contract_no=`) |
+| GET | `/api/rates/expiring` | `?days=7` (1–60) |
+| POST | `/api/rates/resolve-ports` | `{names:[…]}` → UN/LOCODE for each name, or the candidates to choose from |
+| POST | `/api/rates/aliases` | `{items:[{alias, unlocode}]}` remember port names |
+
+The AI assistant (section 7) is only needed for PDFs, photos and the *Match with AI* button. Excel and CSV import, typed spot rates and search work without it.
 
 ## Trucking (USA) and Import
 

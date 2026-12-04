@@ -6,6 +6,7 @@ One web application with one login for every module:
 |---|---|---|
 | Portal (home after sign-in), login, users & teams | `/`, `/login.html` | `modules/portal` |
 | Freight Quotation | `/quotation.html` | `modules/quotation` |
+| Rate Search & History — one shared library of carrier contract and spot rates (USD), plus past MGL quotes | `/rates.html` | `modules/rates`, `server/rates.js` |
 | Booking | `/booking.html` | `modules/booking` |
 | CRM (shared by everyone) | `/crm.html` | `modules/crm` |
 | Dock Receipt | `/doc-receipt.html` | `modules/dock-receipt` |
@@ -19,7 +20,7 @@ Access follows the company hierarchy: **Employee** → own jobs · **Team Direct
 ## Folder layout
 
 ```
-server/            Node.js API (Express + PostgreSQL), login & security (auth.js), SQL migrations (sql/001–008)
+server/            Node.js API (Express + PostgreSQL), login & security (auth.js), SQL migrations (sql/001–015)
 server/public/     the built pages the server delivers — ready to run, no build needed
 modules/<name>/    source of each page (app.js, render.js …) + its build.py
 shared/            MGL logo, shared styles (quote.css), Excel helper
