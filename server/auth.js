@@ -96,7 +96,11 @@ const normRc = c => String(c || '').toLowerCase().replace(/[^0-9a-f]/g, '');
 const recoveryCodes = () => Array.from({ length: 10 }, () => { const h = crypto.randomBytes(5).toString('hex'); return h.slice(0, 5) + '-' + h.slice(5); });
 /* MFA_REQUIRED_ROLES=management (or management,director,employee): those users must set up two-step sign-in before working */
 const MFA_ROLES = String(process.env.MFA_REQUIRED_ROLES || '').toLowerCase().split(/[\s,]+/).filter(r => ROLES.includes(r));
-const mfaRequired = u => MFA_ROLES.includes(u.role) && !u.mfa;
+/* TWO_STEP_SIGNIN=off pauses two-step sign-in for everyone (testing phase): password only, nothing to set up, and the
+ * API & Integrations module opens without it. Codes already set up are kept and are asked again once the setting is removed. */
+const MFA_OFF = /^(off|0|false|no|paused)$/i.test(String(process.env.TWO_STEP_SIGNIN || '').trim());
+if (MFA_OFF) console.warn('Two-step sign-in is PAUSED (TWO_STEP_SIGNIN=off) — sign-in needs the password only');
+const mfaRequired = u => !MFA_OFF && MFA_ROLES.includes(u.role) && !u.mfa;
 const NO_MFA = 'mfa_secret = NULL, mfa_pending = NULL, mfa_recovery = NULL, mfa_last_step = NULL, mfa_enabled_at = NULL';
 const tooMany = (res, what) => res.status(429).json({ error: `Too many ${what} — please wait a few minutes and try again` });
 
@@ -117,7 +121,7 @@ function setup(app, pool, { email, cfg, publicDir }) {
     if (Date.now() - new Date(u.last_seen) > 60000) pool.sys('UPDATE mgl.app_session SET last_seen = now() WHERE token_hash = $1', [u.token_hash]).catch(() => {});
     delete u.token_hash; delete u.last_seen; return u;
   }
-  const meJson = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_label: ROLE_LABEL[u.role], team_id: u.team_id, team: u.team || null, title: u.title || '', must_change: !!u.must_change, mfa: !!u.mfa, mfa_required: mfaRequired(u), api_admin: u.role === 'management' && !!u.api_admin });
+  const meJson = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_label: ROLE_LABEL[u.role], team_id: u.team_id, team: u.team || null, title: u.title || '', must_change: !!u.must_change, mfa: !!u.mfa, mfa_required: mfaRequired(u), mfa_paused: MFA_OFF, api_admin: u.role === 'management' && !!u.api_admin });
 
   /* ---- guard for everything else under /api ---- */
   const OPEN = new Set(['/auth/login', '/auth/mfa', '/auth/logout', '/auth/forgot', '/auth/reset', '/qbo/callback']);
@@ -164,7 +168,7 @@ function setup(app, pool, { email, cfg, publicDir }) {
         return res.status(401).json({ error: 'Email or password is not correct' });
       }
       if (needsRehash(u.pass_hash)) pool.sys('UPDATE mgl.app_user SET pass_hash = $2 WHERE id = $1', [u.id, await hashPw(pw)]).catch(() => {});
-      if (u.mfa_secret) {   // two-step sign-in: the password alone does not open a session
+      if (u.mfa_secret && !MFA_OFF) {   // two-step sign-in: the password alone does not open a session
         const ticket = crypto.randomBytes(32).toString('base64url');
         await pool.sys(`INSERT INTO mgl.mfa_challenge (token_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '5 minutes')`, [sha(ticket), u.id]);
         pool.sys('DELETE FROM mgl.mfa_challenge WHERE expires_at < now()').catch(() => {});
@@ -519,7 +523,9 @@ function setup(app, pool, { email, cfg, publicDir }) {
       if (PAGES[req.path] === 'integrations.html' && !(u.role === 'management' && u.api_admin)) return res.redirect(302, '/');
       const me = JSON.stringify(meJson(u)).replace(/</g, '\\u003c');
       /* QuickBooks item mapping is kept once, in API & Integrations; Quotation and Invoice receive it with the page */
-      const shared = cfg && ['quotation.html', 'invoice.html'].includes(PAGES[req.path]) ? JSON.stringify({ qbo: { item_map: await cfg.getJson('qbo.item_map'), default_item: (await cfg.get('qbo.default_item')) || '', post_as: (await cfg.get('qbo.post_as')) || 'breakup' } }).replace(/</g, '\\u003c') : 'null';
+      const sh = { epoch: await require('./golive').dataEpoch(pool) };   // go-live time: browsers drop cached demo records once
+      if (cfg && ['quotation.html', 'invoice.html'].includes(PAGES[req.path])) sh.qbo = { item_map: await cfg.getJson('qbo.item_map'), default_item: (await cfg.get('qbo.default_item')) || '', post_as: (await cfg.get('qbo.post_as')) || 'breakup' };
+      const shared = JSON.stringify(sh).replace(/</g, '\\u003c');
       sendPage(res, PAGES[req.path], `<script>window.MGL_ME=${me};window.MGL_IDLE=${IDLE_MIN};window.MGL_CFG=${shared};</script><script src="/mgl-auth.js"></script>`);
     } catch (e) { next(e); }
   });
@@ -551,4 +557,4 @@ async function checkDbRole(pool) {
   const r = await pool.sys("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mgl_rls') AS role, pg_has_role(current_user, 'mgl_rls', 'MEMBER') AS member").catch(() => ({ rows: [{ role: false }] }));
   return !!(r.rows[0].role && r.rows[0].member);
 }
-module.exports = { setup, ensureAdmin, checkDbRole, ALS, hit, totpAt, b32dec };
+module.exports = { setup, ensureAdmin, checkDbRole, ALS, hit, totpAt, b32dec, hashPw, MFA_OFF };

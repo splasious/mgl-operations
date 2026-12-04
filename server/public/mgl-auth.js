@@ -7,9 +7,11 @@
   var me = window.MGL_ME; if (!me) return;
   var SETTINGS = ['mgl_settings', 'mgl_bk_settings', 'mgl_crm_settings', 'mgl_dr_settings', 'mgl_bl_settings', 'mgl_inv_settings', 'mgl_mis_settings'];
   try {
-    if (localStorage.getItem('mgl_session_user') !== String(me.id)) {   // different person on this browser: drop cached data
+    // different person on this browser, or the go-live clean-up happened since: drop cached records (settings stay)
+    var tag = String(me.id) + (window.MGL_CFG && window.MGL_CFG.epoch ? '|' + window.MGL_CFG.epoch : '');
+    if (localStorage.getItem('mgl_session_user') !== tag) {
       Object.keys(localStorage).forEach(function (k) { if (/^mgl_/.test(k) && !/_settings$/.test(k)) localStorage.removeItem(k); });
-      localStorage.setItem('mgl_session_user', String(me.id));
+      localStorage.setItem('mgl_session_user', tag);
     }
     SETTINGS.forEach(function (k) {
       var o = {}; try { o = JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) {}

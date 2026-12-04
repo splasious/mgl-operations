@@ -1,5 +1,5 @@
 """Rate Search & History module page → server/public/rates.html
-One shared rate library for Miami and Mumbai (USD): contract rate sheets, carrier spot quotes and past MGL quotes.
+One shared rate library for every MGL team (USD): contract rate sheets, carrier spot quotes and past MGL quotes.
 Everyone signed in can search and add rates; the server keeps the data (server/rates.js)."""
 import os as _os, re, json
 ROOT = _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', '..')) + '/'
@@ -71,7 +71,7 @@ table.lt{width:100%;border-collapse:collapse}.lt .pill{white-space:nowrap}.lt td
 '''
 
 v_search = f'''<section class="view" data-view="search">
-<div class="vh"><div><h1>Search rates</h1><p>Contract rates, saved spot rates and past MGL quotes — one shared library for Miami and Mumbai. All amounts in USD.</p></div></div>
+<div class="vh"><div><h1>Search rates</h1><p>Contract rates, saved spot rates and past MGL quotes — one shared library for every MGL team. All amounts in USD.</p></div></div>
 <section class="card"><form class="sf" id="s-form" autocomplete="off">
 <label class="f"><span>Origin port (POL)</span><input id="s-pol" placeholder="e.g. Newark — or US for every US port"></label>
 <label class="f"><span>Destination port (POD)</span><input id="s-pod" placeholder="e.g. Jebel Ali — or a country code"></label>

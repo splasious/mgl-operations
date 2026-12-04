@@ -1,5 +1,5 @@
 /* API & Integrations module — routes for the page.
- * Who: Management users with the API administrator tick AND two-step sign-in turned on.
+ * Who: Management users with the API administrator tick AND two-step sign-in turned on (unless paused with TWO_STEP_SIGNIN=off).
  * Saving anything needs the person's password; every change goes to the audit log (field names only, never values)
  * and every API administrator gets an email. Keys are write-only: the page sees "set · ends …4f2a", never the key. */
 'use strict';
@@ -7,7 +7,7 @@ module.exports = function admin(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, wrap
   const deny = (res, error, extra = {}) => res.status(403).json({ error, ...extra });
   const guard = (req, res) => {
     if (req.auth?.role !== 'management' || !req.auth.api_admin) { deny(res, 'API & Integrations is for API administrators only'); return false; }
-    if (!req.auth.mfa) { deny(res, 'Turn on two-step sign-in first (Portal → My account) — it is required for API & Integrations', { mfa: true }); return false; }
+    if (!req.auth.mfa && !require('../auth').MFA_OFF) { deny(res, 'Turn on two-step sign-in first (Portal → My account) — it is required for API & Integrations', { mfa: true }); return false; }
     return true;
   };
   const origin = req => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');

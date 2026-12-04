@@ -805,11 +805,16 @@ app.ready = () => READY || (READY = (async () => {
   const made = await require('./auth').ensureAdmin(pool, process.env.ADMIN_EMAIL, process.env.ADMIN_NAME, process.env.ADMIN_PASSWORD).catch(e => { console.error(e.message); return null; });
   if (made) console.log('Created first Management user ' + made + ' — remove ADMIN_PASSWORD from .env now');
   await loadLocations().catch(e => console.error('UN/LOCODE load:', e.message));
-  if (process.env.DEMO_SEED === '1') await require('./demo-seed').seed(app, pool).catch(e => console.error('Demo data:', e.message));
-  if (process.env.DEMO_SEED === '1') await require('./demo-seed').seedBulk(app, pool).catch(e => console.error('Demo data (bulk):', e.message));
-  if (process.env.DEMO_SEED === '1') await require('./demo-seed').seedCrm(app, pool).catch(e => console.error('Demo data (CRM):', e.message));
-  if (process.env.DEMO_SEED === '1') await require('./demo-seed').seedTruckImport(app, pool).catch(e => console.error('Demo data (trucking / import):', e.message));
-  if (process.env.DEMO_SEED === '1') await require('./demo-seed').seedCarrierOptions(app, pool).catch(e => console.error('Demo data (carrier options):', e.message));
+  /* go-live: real teams and logins replace the demo company, once (server/golive.js); a failure leaves everything as it was */
+  const golive = require('./golive');
+  const live = await golive.run(pool).catch(e => { console.error('Go-live:', e.message); return null; });
+  if (live) console.log('Go-live done:', JSON.stringify({ backup: live.backup, deleted: live.deleted, users_off: live.users_off.length, teams_off: live.teams_off, created: live.created.length, updated: live.updated.length }));
+  const demo = process.env.DEMO_SEED === '1' && !(await golive.done(pool).catch(() => true));   // after go-live demo data is never created again
+  if (demo) await require('./demo-seed').seed(app, pool).catch(e => console.error('Demo data:', e.message));
+  if (demo) await require('./demo-seed').seedBulk(app, pool).catch(e => console.error('Demo data (bulk):', e.message));
+  if (demo) await require('./demo-seed').seedCrm(app, pool).catch(e => console.error('Demo data (CRM):', e.message));
+  if (demo) await require('./demo-seed').seedTruckImport(app, pool).catch(e => console.error('Demo data (trucking / import):', e.message));
+  if (demo) await require('./demo-seed').seedCarrierOptions(app, pool).catch(e => console.error('Demo data (carrier options):', e.message));
 })().catch(e => { READY = null; throw e; }));
 module.exports = app;
 if (require.main === module) app.ready().then(() => { app.listen(PORT, () => console.log(`MGL Operations on http://localhost:${PORT}  (sign in at /login.html · portal / · Quotation /quotation.html , Booking at /booking.html , CRM at /crm.html , Dock Receipt at /doc-receipt.html , Dashboard at /dashboard.html , Documentation at /documentation.html , Invoice at /invoice.html , API at /api)`)); }).catch(e => { console.error(e.message); process.exit(1); });

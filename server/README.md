@@ -86,10 +86,12 @@ Put HTTPS in front of the API (nginx, Caddy, IIS, or your cloud's load balancer)
 - **Two-step sign-in (TOTP).** Each user can turn it on under **My account**: scan the QR code with Microsoft Authenticator, Google Authenticator or 1Password, then keep the 10 one-time recovery codes.
   - Set `MFA_REQUIRED_ROLES=management` (or `management,director,employee`) to make it mandatory. Users in those roles must set it up before they can work, and cannot turn it off.
   - Management can reset it for a user who lost their phone (**Users & teams → Edit → Reset two-step sign-in**).
+  - **Pause for a testing phase:** `TWO_STEP_SIGNIN=off` lets everyone sign in with the password only, and API & Integrations opens without it. My account shows "Paused". Authenticator apps already set up are kept; remove the setting (and redeploy) to switch it back on.
   - `node server.js --create-admin …` also clears it, as the break-glass for a locked-out Management account.
 - More rate limits: changing your password allows 10 attempts per 15 minutes; two-step codes allow 5 per sign-in, and wrong codes count towards the account lock.
 - Management report emails accept real PDF, XLSX and CSV attachments only.
 - `DEMO_SEED=1` creates demo users only when `DEMO_PASSWORD` is set. There is no default password in the code.
+- **Go-live (December 2026, `server/golive.js`).** On the first start-up after it was deployed, the demo company was replaced, once (marker `golive_v1` in `mgl.app_setting`, logged as `GO_LIVE` in the audit log): a full copy of every table went to schema `mgl_backup_golive`; jobs, quotations, bookings, dock receipts, B/Ls, invoices, clients, CRM companies and targets were deleted and MGL Ref numbering restarted; the demo users and teams were switched off; Team Montclair, Team Empire State and the MGL accounts were created. Settings, API keys, charge codes, carriers, the rate library and the logs were kept. New accounts have no known password: Management gives each person a one-time password with **Users & teams → Edit → Reset password**. Demo data is never created again, whatever `DEMO_SEED` says. Drop the copy once nobody needs it: `DROP SCHEMA mgl_backup_golive CASCADE;`
 
 | Route | Purpose |
 |---|---|
@@ -415,7 +417,7 @@ Run `pg_dump -Fc mgl > mgl_$(date +%F).dump` nightly. The page's **Backup (.json
 
 ## 15. Rate Search & History
 
-`/rates.html` (tile on the Portal) keeps **one rate library for Miami and Mumbai**. Every signed-in user can search it, add to it and see who saved what. All amounts are **USD**; rows in another currency are skipped on import and the count is shown.
+`/rates.html` (tile on the Portal) keeps **one rate library for every MGL team**. Every signed-in user can search it, add to it and see who saved what. All amounts are **USD**; rows in another currency are skipped on import and the count is shown.
 
 **Where the rates come from**
 

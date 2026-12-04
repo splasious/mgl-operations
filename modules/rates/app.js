@@ -1,5 +1,5 @@
 'use strict';
-/* Rate Search & History — one shared rate library for Miami and Mumbai (USD).
+/* Rate Search & History — one shared rate library for every MGL team (USD).
  * Search: contract + spot rates on a lane, plus past MGL quotes; pick up to 3 and open a new quotation with them.
  * Add rates: upload a contract sheet (Excel / CSV matched automatically, PDF / photo read by the AI assistant) or save a spot quote.
  * No inline event handlers anywhere (strict CSP): one delegated listener per event type. */
