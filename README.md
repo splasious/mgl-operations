@@ -39,6 +39,7 @@ npm start                     # http://localhost:8080 → sign in
 ```
 
 Full set-up, hosting, QuickBooks, email and API notes: **`server/README.md`**.
+Before moving to our own server (VPS) with real data: **`server/MOVING-TO-VPS.md`** (security checklist).
 
 ## Change a module
 

@@ -42,6 +42,7 @@ backend/
 4. **Old records.** Records saved before sign-in existed have no owner and only Management can see them. In **Users & teams → Records without an owner**, assign each group to its person.
 
 Put HTTPS in front of the API (nginx, Caddy, IIS, or your cloud's load balancer) and set `COOKIE_SECURE=1` and `TRUST_PROXY=true`.
+Moving to our own server (VPS): follow the security checklist in **`MOVING-TO-VPS.md`**.
 
 ## 1a. Sign-in and access by hierarchy
 
@@ -477,7 +478,7 @@ LCL, break-bulk and RoRo use *Received at CFS / terminal → Loaded → Departed
 
 **Customer emails** are **off until turned on** — per customer (*Customer emails*, used for all their shipments) or per shipment. Recipients are typed by staff (the CRM address is only offered as a suggestion). Default updates: departed, arrived, ETA moved 1+ day, rolled; any step can be added, including *Empty returned*. One email per update, only for fresh news (no email for events older than 72 h), sent 30 min after a vessel move / 2 h after a container move so corrections settle, never between 22:00 and 06:00 New York time. Sent through the mailbox in API & Integrations → Email; the reply-to is the booking's creator or the sales person. Every email is logged on the shipment.
 
-**When the checks run.** On Vercel's Hobby plan a cron job may run once a day: `vercel.json` calls `GET /api/tracking/cron` at 11:17 UTC. In between, the Tracking page and the Portal start a round (at most every 15 minutes per person) while someone has them open. On Pro, the schedule can be made hourly. Set **`CRON_SECRET`** in Vercel (any long random string): Vercel then sends it with the cron call and the route refuses calls without it. Without `CRON_SECRET` the route still works but at most 3 times per 30 minutes.
+**When the checks run.** On Vercel's Hobby plan a cron job may run once a day: `vercel.json` calls `GET /api/tracking/cron` at 11:17 UTC. In between, the Tracking page and the Portal start a round (at most every 15 minutes per person) while someone has them open. On Pro, the schedule can be made hourly. Set **`CRON_SECRET`** in Vercel (any long random string): Vercel then sends it with the cron call and the route refuses calls without it. Without `CRON_SECRET` the route still works but at most 3 times per 30 minutes. On our own server (VPS) a server timer makes this call instead — see `MOVING-TO-VPS.md` §2.
 
 **Connecting a carrier** (API & Integrations → Carriers → Edit → Track & Trace, or in the server file):
 
