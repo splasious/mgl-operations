@@ -198,7 +198,9 @@ function checks(o) {
     if ((f.vgm_kg || f.vgm_signatory) && !f.vgm_method) add('w', 'VGM method (1 or 2) not set', 'vgm_method');
   }
   // AES / ITN
-  if (f.itn && !/^X\d{14}$/i.test(f.itn.replace(/\s/g, ''))) add('w', 'ITN format is X + 14 digits (e.g. X20261125000123)', 'itn');
+  const noeei = /^NOEEI\s/i.test(f.itn || '');   // an AES exemption legend (e.g. NOEEI 30.37(a)) instead of an ITN
+  if (noeei && isVeh) add('e', 'Used vehicles always need EEI — an exemption (NOEEI) cannot be used; enter the ITN', 'itn');
+  else if (f.itn && !noeei && !/^X\d{14}$/i.test(f.itn.replace(/\s/g, ''))) add('w', 'ITN format is X + 14 digits (e.g. X20261125000123) — or an exemption such as NOEEI 30.37(a)', 'itn');
   if (!f.itn && o.status !== 'Draft') add(isVeh ? 'e' : 'w', isVeh ? 'ITN / AES no. required — vehicles always need EEI filing' : 'ITN / AES no. missing (required if value > $2,500 per Schedule B or licensable)', 'itn');
   if (!f.itn && o.status === 'Draft' && isVeh) add('i', 'ITN / AES needed for used vehicle exports', 'itn');
   // receipt workflow

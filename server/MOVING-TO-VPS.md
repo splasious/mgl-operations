@@ -27,9 +27,9 @@ Never put real values in this file, in chat, or in the repository: generate them
 - [ ] **Real email.** Production currently runs with `SMTP_HOST=json` (test mode: emails are logged, not sent). Set the
       Microsoft 365 mailbox in **API & Integrations → Email** (or the `SMTP_*` settings) and send a test.
 
-## 2. The daily tracking check (was done by Vercel)
+## 2. The scheduled tracking and AES checks (were done by Vercel)
 
-Vercel called `GET /api/tracking/cron` once a day with a secret. On the VPS a timer on the server does it.
+Vercel called `GET /api/tracking/cron` and `GET /api/aes/cron` once a day with a secret. On the VPS a timer on the server does it.
 
 - [ ] Generate a **new** secret on the server (the Vercel one is write-only and cannot be read back):
       `openssl rand -hex 32` → `CRON_SECRET=…` in `server/.env`.
@@ -37,7 +37,9 @@ Vercel called `GET /api/tracking/cron` once a day with a secret. On the VPS a ti
       `CRON_SECRET=…`, then add to root's crontab (`crontab -e`) — on our own server it can run every hour:
       ```
       17 * * * *  . /etc/mgl/cron.env && curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" https://<our-domain>/api/tracking/cron > /dev/null
+      */10 * * * *  . /etc/mgl/cron.env && curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" https://<our-domain>/api/aes/cron > /dev/null
       ```
+      The second line asks the AES filing provider for answers still pending (only does anything when filings go through a provider's API — README §17).
 - [ ] Check it: the same `curl` **without** the header must answer `{"error":"Not allowed"}`; with it, `{"ok":true,…}`.
 
 ## 3. HTTPS and the web proxy

@@ -30,9 +30,13 @@ const HELP = {
   carriers: `<p style="margin-top:0">One row per shipping line, with what the carrier gave MGL. Both parts are optional:</p>
     <ol style="margin-bottom:0"><li><b>Booking API</b> (DCSA Booking 2.0) — Booking sends bookings straight to the carrier instead of email.</li>
     <li><b>Track &amp; Trace</b> (DCSA Track &amp; Trace events) — Shipment Tracking asks the carrier for container moves (empty out, gate-in, loaded, departed, arrived, discharged, picked up, empty returned) every 4 hours. Each carrier sends its key its own way: Maersk <i>Consumer-Key</i> header, CMA CGM <i>KeyId</i> header, Hapag-Lloyd <i>X-IBM-Client-Id</i> + <i>X-IBM-Client-Secret</i>, others a Bearer token or OAuth — choose it under "How the key is sent".</li></ol>
-    <p style="margin-bottom:0">Carriers without an API keep working: bookings go by email and tracking uses MGL's own records and staff updates.</p>`
+    <p style="margin-bottom:0">Carriers without an API keep working: bookings go by email and tracking uses MGL's own records and staff updates.</p>`,
+  aes: `<p style="margin-top:0">How the AES / ITN module sends EEI filings (Electronic Export Information) to U.S. Customs:</p>
+    <ol><li><b>Keyed into ACE AESDirect by staff</b> (default, no contract needed): the module prepares and checks the filing; staff key it into ACE and record AES's answer and ITN.</li>
+    <li><b>Through an AES filing provider's API</b> (a CBP-certified AES software company): enter the filing address and key the provider gave MGL. Filings are POSTed as <code>mgl-eei/1</code> JSON (server/AES-PROVIDER-API.md); the answer comes back in the same call, by a <b>signed call-back</b> to the address below, or the module asks the provider's status address every few minutes.</li>
+    <li>Start in the provider's <b>test / certification</b> environment. Switch to <b>Production</b> only when the provider confirms MGL is certified — every send asks the user to confirm the environment.</li></ol>`
 };
-const TEST_LABEL = { email: 'Send test email', quickbooks: 'Test connection', ai: 'Test', inttra: 'Check address', carrier: 'Check address', 'carrier-track': 'Check tracking' };
+const TEST_LABEL = { email: 'Send test email', quickbooks: 'Test connection', ai: 'Test', inttra: 'Check address', carrier: 'Check address', 'carrier-track': 'Check tracking', aes: 'Test connection' };
 
 /* ---------- small renderers ---------- */
 const pillFor = st => !st ? '<span class="pill">Not tested yet</span>' : st.ok ? '<span class="pill ok">Working</span>' : '<span class="pill bad">Problem</span>';
@@ -83,6 +87,8 @@ function vSection(id) {
   return `<div class="vh"><div><h1>${esc(s.title)}</h1></div></div>${top}
   <section class="card"><h2><span class="num">${n}</span>${id === 'quickbooks' ? 'App keys' : 'Settings'}</h2>${id === 'quickbooks' ? '' : statusLine(s.status, id)}<div class="help">${HELP[id]}</div>
   ${id === 'quickbooks' ? `<div class="cp">Redirect URI for this server: <code id="redir">${esc(D.redirect_uri)}</code><button class="btn btn-s" data-copy="${esc(D.redirect_uri)}">Copy</button><button class="btn btn-s" data-act="use-redirect">Use it below</button></div>` : ''}
+  ${id === 'aes' ? `<div class="cp">Call-back address for the provider: <code>${esc(D.aes_callback)}</code><button class="btn btn-s" data-copy="${esc(D.aes_callback)}">Copy</button><button class="btn btn-s" data-act="aes-secret">Generate signing secret</button></div>
+    <p class="hint" style="margin:8px 0 0">The provider signs each call-back with the shared secret: header <code>X-MGL-Timestamp</code> (Unix seconds) and <code>X-MGL-Signature: sha256=</code>HMAC-SHA256 of <code>timestamp + "." + body</code>. Call-backs without a valid signature, or older than 5 minutes, are refused. Without a secret, answers are fetched from the status address instead.</p>` : ''}
   <div class="g g2" style="margin-top:14px">${fields.map(f => fieldHTML(id, f)).join('')}</div>${saveBar(id)}</section>
   ${id === 'quickbooks' ? vMapping() : ''}`;
 }
@@ -136,7 +142,7 @@ function render() {
   }
   $('#main').innerHTML = view === 'overview' ? vOverview() : view === 'carriers' ? vCarriers() : view === 'admins' ? vAdmins() : vSection(view);
 }
-function show(v) { if (!['overview', 'email', 'quickbooks', 'ai', 'inttra', 'carriers', 'admins'].includes(v)) v = 'overview'; view = v; history.replaceState(null, '', '#' + v); render(); window.scrollTo(0, 0); }
+function show(v) { if (!['overview', 'email', 'quickbooks', 'ai', 'inttra', 'carriers', 'aes', 'admins'].includes(v)) v = 'overview'; view = v; history.replaceState(null, '', '#' + v); render(); window.scrollTo(0, 0); }
 async function load() {
   try { D = await api('GET', '/integrations'); render(); }
   catch (e) {
@@ -214,6 +220,10 @@ document.addEventListener('click', async e => {
   else if (a === 'reload') { await load(); toast('Refreshed'); }
   else if (a === 'discard') { delete EDIT[sec]; render(); }
   else if (a === 'clear') { const k = t.dataset.k, s = $$('[data-k]').find(x => x.dataset.k === k)?.dataset.sec; if (!s) return; EDIT[s] = EDIT[s] || {}; EDIT[s][k] = ''; render(); }
+  else if (a === 'aes-secret') {   // made in this browser; shown once so it can be given to the provider, then saved (encrypted) with the password
+    const b = new Uint8Array(32); crypto.getRandomValues(b); const v = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+    EDIT.aes = EDIT.aes || {}; EDIT.aes['aes.webhook_secret'] = v; render();
+    modal('Call-back signing secret', `<p style="margin-top:0">Give this value to the AES provider (their call-back / webhook settings) through a secure channel, then press <b>Save changes</b>. After saving it is never shown again — only its last 4 characters.</p><div class="cp" style="word-break:break-all"><code>${v}</code><button class="btn btn-s" data-copy="${v}">Copy</button></div>`); }
   else if (a === 'use-redirect') { EDIT.quickbooks = EDIT.quickbooks || {}; EDIT.quickbooks['qbo.redirect_uri'] = D.redirect_uri; render(); }
   else if (a === 'map-add') { const c = $('#map-new').value.trim().toUpperCase(); if (!/^[A-Z0-9_-]{1,20}$/.test(c)) { toast('Charge code: letters, digits, - and _ only', 'err'); return; }
     if (!DATA.charges.some(x => x.code === c)) DATA.charges.push({ code: c, name: '(custom code)', sec: 'X' }); render(); setTimeout(() => $(`[data-map="${c}"]`)?.focus(), 50); }

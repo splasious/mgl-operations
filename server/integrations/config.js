@@ -1,7 +1,7 @@
 /* =====================================================================
  * API & Integrations — one place for every outside connection
  * ---------------------------------------------------------------------
- * Email (SMTP), QuickBooks Online, AI assistant, INTTRA and carrier booking APIs.
+ * Email (SMTP), QuickBooks Online, AI assistant, INTTRA, carrier booking / tracking APIs and the AES provider API.
  * - A value saved in the API & Integrations module is stored in mgl.integration_config.
  *   Keys / passwords / tokens are encrypted there with AES-256-GCM under MGL_SECRET_KEY,
  *   which lives only in the server's .env — never in the database, never in a browser.
@@ -38,7 +38,18 @@ const SECTIONS = {
   inttra: { title: 'INTTRA (e2open)', fields: [
     { k: 'inttra.url', env: 'INTTRA_API_URL', label: 'Shipping-instruction API address', url: true, ph: 'https://…' },
     { k: 'inttra.token', env: 'INTTRA_API_TOKEN', label: 'API token', secret: true },
-    { k: 'inttra.company_id', env: 'INTTRA_COMPANY_ID', label: 'INTTRA company ID' }] }
+    { k: 'inttra.company_id', env: 'INTTRA_COMPANY_ID', label: 'INTTRA company ID' }] },
+  /* AES / ITN module: EEI filings keyed into ACE AESDirect by staff, or sent through an AES filing provider's API
+     (contract: server/AES-PROVIDER-API.md); answers by the same call, a signed call-back or the status address */
+  aes: { title: 'AES / ITN (export filing)', fields: [
+    { k: 'aes.channel', env: 'AES_CHANNEL', label: 'How EEI filings are sent', def: 'ace', options: [opt('ace', 'Keyed into ACE AESDirect by staff (no API)'), opt('api', 'Through an AES filing provider API')] },
+    { k: 'aes.env', env: 'AES_ENV', label: 'AES environment', def: 'test', options: [opt('test', 'Test / certification — nothing reaches CBP'), opt('production', 'Production — real filings to CBP')] },
+    { k: 'aes.url', env: 'AES_API_URL', label: 'Filing API address', url: true, ph: 'https://…/eei/filings' },
+    { k: 'aes.status_url', env: 'AES_STATUS_URL', label: 'Status address (optional — {id} = the provider\'s filing id)', url: true, ph: 'https://…/eei/filings/{id}' },
+    { k: 'aes.auth', env: 'AES_API_AUTH', label: 'How the key is sent', def: 'bearer', options: [opt('bearer', 'Authorization: Bearer <key>'), opt('header', 'Key in its own header (e.g. X-Api-Key)'), opt('none', 'No key needed')] },
+    { k: 'aes.header', env: 'AES_API_HEADER', label: 'Header name for the key', ph: 'X-Api-Key', hname: true },
+    { k: 'aes.key', env: 'AES_API_KEY', label: 'API key / token', secret: true },
+    { k: 'aes.webhook_secret', env: 'AES_WEBHOOK_SECRET', label: 'Call-back signing secret (same value at the provider)', secret: true, minLen: 32 }] }
 };
 /* carrier APIs, per carrier id (e.g. carrier.maersk.url):
    - booking (DCSA Booking 2.0): one address + token
@@ -103,6 +114,7 @@ function clean(f, raw) {
   if (f.url && !/^https:\/\/[^\s<>"'`]+$/i.test(v) && !(f.localOk && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/[^\s<>"'`]*$/i.test(v))) throw bad(`${f.label} must start with https://`);
   if (f.url && !f.localOk && v && notPublic(v)) throw bad(`${f.label} must be a public internet address — not localhost, a private network or a cloud metadata address`);
   if (f.email && !EMAIL_RE.test(v)) throw bad(`${f.label} must be one email address`);
+  if (f.minLen && v.length < f.minLen) throw bad(`${f.label} must be at least ${f.minLen} characters — use Generate`);
   if (f.type === 'number' && !/^\d{1,5}$/.test(v)) throw bad(`${f.label} must be a number`);
   if (f.host && !/^[A-Za-z0-9.-]{1,253}$/.test(v)) throw bad(`${f.label} must be a host name, e.g. smtp.office365.com`);
   if (f.hname && (!/^[A-Za-z][A-Za-z0-9-]{0,59}$/.test(v) || /^(host|cookie|content-length|content-type|accept|connection|transfer-encoding)$/i.test(v))) throw bad(`${f.label} must be a header name such as Consumer-Key`);
@@ -189,3 +201,4 @@ module.exports = function config(pool) {
 };
 module.exports.SECTIONS = SECTIONS;
 module.exports.carrierKey = carrierKey;
+module.exports.notPublic = notPublic;

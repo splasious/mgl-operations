@@ -1,5 +1,5 @@
 """API & Integrations module page → server/public/integrations.html
-One place for every outside connection: email, QuickBooks, AI assistant, INTTRA and carrier booking APIs.
+One place for every outside connection: email, QuickBooks, AI assistant, INTTRA, carrier booking / tracking APIs and the AES filing provider.
 Shown only to Management users with the API administrator tick (the server checks it, too)."""
 import os as _os, re, json
 ROOT = _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', '..')) + '/'
@@ -22,13 +22,14 @@ I = {'overview': ico('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14
      'ai': ico('<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>'),
      'inttra': ico('<path d="M4 7h16M4 12h16M4 17h10"/><circle cx="18" cy="17" r="2"/>'),
      'carriers': ico('<path d="M3 17h18l-2-6H5zM7 11V7h10v4M9 7V4h6v3"/>'),
+     'aes': ico('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 14l2.5 2.5L16 11"/>'),
      'admins': ico('<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/>')}
-NAV = [('overview', 'Overview'), ('email', 'Email'), ('quickbooks', 'QuickBooks'), ('ai', 'AI assistant'), ('inttra', 'INTTRA'), ('carriers', 'Carrier APIs')]
+NAV = [('overview', 'Overview'), ('email', 'Email'), ('quickbooks', 'QuickBooks'), ('ai', 'AI assistant'), ('inttra', 'INTTRA'), ('carriers', 'Carrier APIs'), ('aes', 'AES / ITN')]
 nav = ('<nav class="nav"><div class="grp">API &amp; Integrations</div>' + ''.join(f'<a href="#" data-nav="{k}">{I[k]}{t}<span class="dot" data-dot="{k}"></span></a>' for k, t in NAV)
        + f'<div class="grp">Control</div><a href="#" data-nav="admins">{I["admins"]}Administrators &amp; history</a></nav>')
 
 EXTRA = '''
-.layout{grid-template-columns:210px minmax(0,1fr)}.aside{display:none}.brandlogo{height:40px}
+.layout{grid-template-columns:210px minmax(0,1fr)}.aside{display:none}@media(max-width:860px){.layout{grid-template-columns:1fr}}.brandlogo{height:40px}
 .modtag{font-size:10.5px;line-height:1.25;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);border-left:1px solid var(--border);padding-left:10px}
 .who{display:flex;flex-direction:column;line-height:1.2;text-align:right}.who small{color:var(--muted);font-size:11.5px}
 .nav .dot{margin-left:auto;width:8px;height:8px;border-radius:50%;background:transparent}.nav .dot.ok{background:var(--ok)}.nav .dot.bad{background:var(--danger)}.nav .dot.off{background:#D0D5DD}
@@ -40,7 +41,7 @@ EXTRA = '''
 .stl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:8px;background:var(--field);border:1px solid var(--border);margin-bottom:16px;font-size:13px}
 .stl .sp{flex:1}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--border)}.bar .sp{flex:1}
 .help{font-size:13px;line-height:1.55;color:var(--text)}.help ol{margin:6px 0 0;padding-left:20px}.help li{margin:3px 0}.help code,.cp code{font-family:var(--mono);font-size:12px;background:var(--accent-soft);padding:1px 5px;border-radius:4px}
-.cp{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#F5F8FF;border:1px dashed #84ADFF;border-radius:8px;padding:10px 12px;margin:10px 0}
+.cp code{overflow-wrap:anywhere;min-width:0}.cp{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#F5F8FF;border:1px dashed #84ADFF;border-radius:8px;padding:10px 12px;margin:10px 0}
 .warnbox{border:1px solid #FEC84B;background:#FFFAEB;border-radius:10px;padding:14px 16px;font-size:13.5px;line-height:1.5}.errbox{border:1px solid #FECDCA;background:#FEF3F2;border-radius:10px;padding:16px;font-size:14px}
 .mh{margin:6px 0 -4px;font-size:13.5px;border-top:1px solid var(--border);padding-top:12px}.mh small{font-weight:400;margin-left:6px}[hidden]{display:none!important}
 table.rp{min-width:0;width:100%}.rp td,.rp th{vertical-align:middle}.rp input.tin{width:100%;text-align:left}.mono{font-family:var(--mono)}

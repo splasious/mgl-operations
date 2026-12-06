@@ -62,7 +62,8 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
   next();
 });
-app.use(express.json({ limit: '25mb' }));
+/* the AES provider's call-back is signed over the exact bytes it sent, so that one route keeps the raw body too */
+app.use(express.json({ limit: '25mb', verify: (req, res, buf) => { if (req.originalUrl === '/api/aes/callback') req.rawBody = Buffer.from(buf); } }));
 const PUBLIC = path.join(__dirname, 'public');
 /* login, sessions, hierarchy security, admin & portal API — must come before every other route */
 const AUTH = require('./auth').setup(app, pool, { email: EMAIL, cfg: CFG, publicDir: PUBLIC });
@@ -777,8 +778,10 @@ app.post('/api/invoices/:id/email', wrap(async (req, res) => {
 const AI = require('./integrations/ai')(app, { CFG, wrap });
 /* Shipment Tracking: milestones from MGL records, staff and carrier track & trace APIs; customer emails (server/tracking.js) */
 const TRACK = require('./tracking')(app, { pool, wrap, tx, CFG, EMAIL, hit: require('./auth').hit });
+/* AES / ITN: EEI filings from Booking, Dock Receipt, B/L and CRM; ITN back to the dock receipt and House B/L (server/aes.js) */
+const AES = require('./aes')(app, { pool, wrap, tx, CFG, EMAIL, hit: require('./auth').hit });
 /* API & Integrations module: settings, tests, QuickBooks connection (server/integrations/admin.js) */
-require('./integrations/admin')(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, TRACK, wrap, AUTH, hit: require('./auth').hit });
+require('./integrations/admin')(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, TRACK, AES, wrap, AUTH, hit: require('./auth').hit });
 /* Rate Search & History: shared contract / spot rate library (server/rates.js) */
 require('./rates')(app, { pool, wrap, tx });
 

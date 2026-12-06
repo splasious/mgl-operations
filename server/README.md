@@ -162,11 +162,12 @@ Email (SMTP), QuickBooks Online, the AI assistant, INTTRA and carrier booking AP
 - **Addresses** for carrier APIs and INTTRA must start with `https://`.
 - Code: `server/integrations/` — `config.js` (store + encryption), `email.js`, `quickbooks.js`, `ai.js`, `carriers.js` (carrier APIs + INTTRA), `admin.js` (the module's routes).
 - **Carrier Track & Trace** (per carrier, under Carriers → Edit) feeds Shipment Tracking (section 16): the carrier's DCSA events address and how its key is sent. *Check tracking* asks the address for a made-up booking no. and reports whether it answers.
+- **AES / ITN** feeds the AES / ITN module (section 17): how EEI filings are sent (keyed into ACE by staff, or through an AES filing provider's API), the test / production environment, the provider's addresses and key, and the call-back signing secret (*Generate signing secret*). *Test connection* checks that the provider answers and accepts the key, without sending a filing. Contract for the provider: `AES-PROVIDER-API.md`.
 
 | Route | Purpose |
 |---|---|
 | `GET /api/integrations` | Everything the module shows (keys only as "set · ends …") |
-| `PUT /api/integrations/:section` | Save one section: `email`, `quickbooks`, `ai`, `inttra`, or `carrier` with `carrier_id` (password required) |
+| `PUT /api/integrations/:section` | Save one section: `email`, `quickbooks`, `ai`, `inttra`, `aes`, or `carrier` with `carrier_id` (password required) |
 | `POST /api/integrations/:section/test` | Test buttons |
 | `POST /api/integrations/quickbooks/disconnect` | Disconnect QuickBooks (password required) |
 | `GET /api/qbo/connect` | Connect QuickBooks (opens Intuit sign-in; API administrators only) |
@@ -510,6 +511,146 @@ LCL, break-bulk and RoRo use *Received at CFS / terminal → Loaded → Departed
 | GET / PUT | `/api/tracking/customers` · `/api/tracking/customers/:id` | Customers' email defaults |
 | POST | `/api/tracking/refresh` | A round of carrier checks and emails (the page and Portal call it) |
 | GET | `/api/tracking/cron` | The scheduled round (Vercel cron; `Authorization: Bearer CRON_SECRET`) |
+
+## 17. AES / ITN — export filing (EEI)
+
+`/aes.html` (tile on the Portal, after Tracking) prepares, checks and records every **Electronic Export Information** filing, and puts the ITN on the dock receipt and B/L. It follows CBP's public AESDirect / ACE guidance and the Foreign Trade Regulations (15 CFR Part 30).
+
+**Where a filing comes from.**
+- *To prepare* lists export jobs with a dock receipt or a confirmed booking and no EEI yet: no filing, no ITN and no exemption legend on the dock receipt or B/L. It covers jobs departing from 14 days ago onwards, plus any job whose dock receipt changed in the last 30 days.
+- *Prepare filing* builds the worksheet from MGL's records:
+  - the booking: route, vessel, voyage, cut-offs;
+  - the dock receipt: USPPI, consignee, cargo, containers, seals, VINs and titles;
+  - the B/L;
+  - the CRM: addresses, EIN, contact.
+- Typed values are never overwritten. *Fill from records* fills only empty fields.
+- *New filing* finds any MGL ref and lets the user pick which dock receipt / B/L it belongs to.
+
+**The worksheet** follows ACE's AESDirect screens in order: Shipment → Parties (USPPI, ultimate / intermediate consignee, FPPI for routed exports, authorized agent = MGL from Settings) → Commodities (Schedule B, quantities, value, origin, license / exemption code, used vehicles with VIN / title / state) → Transportation (SCAC / IATA, vessel, booking no., containers and seals) → Send.
+
+- Every field has a **Copy** button, and *Copy all (ACE order)* copies the whole filing as text for keying into ACE.
+- **Checks run on every change.** They cover the usual AES fatal errors and warnings:
+  - missing or invalid USPPI / consignee details, EIN 9 digits, ZIP;
+  - Schedule B 10 digits, value in whole dollars, quantities per UOM, license code vs. ECCN;
+  - VIN check digit and title state for used vehicles;
+  - container check digits, ports for vessel shipments;
+  - embargoed / restricted destinations;
+  - a departure date that has passed;
+  - and MGL's own rules (written authorization on file, stale dock receipt cut-off).
+- Errors block sending; warnings do not.
+- The **deadline** is shown everywhere:
+  - vessel: 24 h before loading;
+  - air: 2 h before departure;
+  - truck: 1 h before arrival at the border;
+  - rail: 2 h before arrival at the border;
+  - used vehicles: 72 h before export, with the titles to CBP (19 CFR 192.2);
+  - an earlier dock receipt cut-off wins.
+
+**Exemptions.** When the goods do not need EEI, *File exemption* records the legend (e.g. `NOEEI 30.37(a)`, value of $2,500 or less per Schedule B and no license) and writes it to the dock receipt and B/L. Typical cases are low value and shipments to Canada. Used vehicles always need EEI.
+
+**Statuses:** draft → ready (second check done) → sent → accepted (ITN) / rejected. After acceptance: correction needed (a field AES sees was changed), cancel sent → cancelled. Exempt filings carry a legend instead of an ITN.
+
+**Second check (maker-checker).**
+- Before sending, a colleague other than the person who last changed the filing ticks *Second check*.
+- Sending without one needs an explicit tick and is recorded.
+- Every send asks the user to confirm the environment (*test* or *PRODUCTION*).
+- `AES_SELF_CHECK=1` lets one person check their own filing. It is for a one-person test setup only; leave it unset in production.
+
+**How filings reach AES** (API & Integrations → AES / ITN, section 4a):
+
+| Channel | What happens |
+|---|---|
+| Keyed into ACE AESDirect by staff (default) | The worksheet is keyed into ACE. *Send → Keyed into ACE* records the transmission, and AES's answer (ITN, warning, fatal error with the code) is typed from the ACE screen |
+| AES filing provider API | The filing is POSTed to a CBP-certified provider as `mgl-eei/1` JSON. The answer comes in the same call, by a signed call-back to `/api/aes/callback`, or from the provider's status address. Contract: `AES-PROVIDER-API.md` |
+
+**After acceptance.**
+- The ITN is written to the linked dock receipt and B/L.
+- If a field AES sees changes later, the filing becomes *correction needed*, with a task to send a correction. MGL's own notes, such as the value per vehicle, do not count.
+- Cancelling an accepted filing removes the ITN from the dock receipt and B/L.
+- *Needs attention* lists what someone has to act on:
+  - deadlines within 72 h, or overdue;
+  - filings rejected by AES, corrections due, VERIFY / COMPLIANCE answers, no answer from AES;
+  - the booking cancelled, on another vessel or ETD, or rolled (Tracking);
+  - the dock receipt's VINs differing from the filing, or a VIN on two open filings;
+  - departed, or House B/L released, without an ITN;
+  - a missing or expired authorization;
+  - sent without a second check.
+- *Handled* hides an item; a new date or change makes a new item.
+
+**Authorizations (POA).**
+- *Authorizations* keeps each USPPI's written authorization for MGL to file (15 CFR 30.3(f)), with signed and expiry dates.
+- A missing or expired one is a warning on the filing.
+- Adding and withdrawing one are written to the audit log.
+
+**Settings.**
+- MGL's details as authorized agent (name, EIN, contact, address), the default state of origin and the SRN prefix.
+- Everyone can see them; only Management can change them.
+- The SRN is `prefix + 2-digit year + 6 digits` (e.g. `MGL26000123`) and is never reused.
+
+**Records are kept 5 years** (15 CFR 30.10). A filing that was ever sent, and every transmission and answer, cannot be deleted — database triggers refuse it. Cancel the filing instead. A draft that was never sent can be deleted.
+
+**Who sees what.** Filings follow the job's row-level rule (the same people who see the job). *Settings* and the API channel are shared.
+
+**When answers are fetched** (provider API only):
+- A call-back is immediate.
+- Otherwise MGL asks the status address 2, 3, 5, 10, 15, 30 and 60 minutes after sending, then every hour for about 3 days.
+- The AES page does this every 10 minutes while open.
+- `vercel.json` calls `GET /api/aes/cron` once a day at 12:47 UTC. It uses the same **`CRON_SECRET`** as Tracking; without it, the route runs at most 3 times per 30 minutes.
+- On our own server, a timer calls it every 10 minutes — see `MOVING-TO-VPS.md` §2.
+
+**Settings in the server file** (fallbacks; values saved in API & Integrations win):
+
+| Variable | Meaning |
+|---|---|
+| `AES_CHANNEL` | `ace` (default) or `api` |
+| `AES_ENV` | `test` (default) or `production` |
+| `AES_API_URL` / `AES_STATUS_URL` | Provider's filing address / status address (`{id}` = provider's filing id) — https only |
+| `AES_API_AUTH` / `AES_API_HEADER` / `AES_API_KEY` | How the key is sent (`bearer`, `header`, `none`), header name, key |
+| `AES_WEBHOOK_SECRET` | Call-back signing secret (32+ characters, same value at the provider) |
+| `PUBLIC_URL` | Used to build the call-back address sent to the provider |
+| `AES_ALLOW_LOCAL=1` | Testing only: allows an `http://localhost` mock provider (ignored when `NODE_ENV=production`) |
+| `AES_SELF_CHECK=1` | Testing only: lets one person do their own second check |
+
+**Links.**
+- The filing page links to the dock receipt (`/doc-receipt.html#find=REF`), the House B/L (`/documentation.html#find=REF`) and Shipment Tracking (`/tracking.html#ship=REF`), and shows the booking's status.
+- `/aes.html#ref=REF` opens or prepares the filing for a job; `#f=ID` opens one filing.
+- The dock receipt's ITN field also accepts an exemption legend (`NOEEI …`), except for used vehicles.
+
+**Tables** (`sql/017_mgl_aes.sql`):
+
+| Table | Holds |
+|---|---|
+| `mgl.aes_filing` | One per shipment: SRN, status, ITN / exemption, deadline, worksheet, version, second check |
+| `mgl.aes_party` | USPPI, consignees, FPPI, agent |
+| `mgl.aes_line` | Commodity lines |
+| `mgl.aes_vehicle` | Used vehicles |
+| `mgl.aes_equipment` | Containers and seals |
+| `mgl.aes_transmission` | Every add / replace / cancel sent, with its body and who sent it |
+| `mgl.aes_response` | Every AES answer, unique per provider event id |
+| `mgl.aes_event` | History |
+| `mgl.aes_poa` | Authorizations |
+
+Code: `server/aes.js` (routes), `server/aes-rules.js` (rules shared with the page), `server/integrations/aes.js` (provider connector), page `modules/aes/`.
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/aes` | Filings with attention items, plus the *to prepare* list |
+| POST | `/api/aes` | New filing `{mgl_ref, dr_id?, bl_id?}` (filled from MGL's records) |
+| GET | `/api/aes/sources` | `?ref=` — dock receipts / B/Ls / booking of a job |
+| GET / PUT / DELETE | `/api/aes/:id` | One filing / save (with `version`; 409 if someone else changed it) / delete a never-sent draft |
+| GET | `/api/aes/:id/prefill` | Values from MGL's records for empty fields |
+| POST | `/api/aes/:id/check` | Second check (another person) |
+| POST | `/api/aes/:id/send` | `{action: add\|replace\|cancel, confirm_env, skip_check?, reason?, answer?}` |
+| POST | `/api/aes/:id/response` | AES's answer typed from ACE |
+| POST | `/api/aes/:id/exempt` | Record / undo an exemption legend |
+| POST | `/api/aes/:id/writeback` | Write the ITN / legend to the dock receipt and B/L again |
+| POST | `/api/aes/:id/handled` | Mark an attention item handled |
+| GET / POST | `/api/aes/poa` · POST `/api/aes/poa/:id/revoke` | Authorizations |
+| GET / PUT | `/api/aes/settings` | MGL's agent details and defaults (PUT: Management) |
+| GET | `/api/aes/crm` | `?q=` — CRM look-up for parties |
+| POST | `/api/aes/refresh` | Ask the provider for pending answers (the page calls it) |
+| GET | `/api/aes/cron` | The scheduled round (Vercel cron; `Authorization: Bearer CRON_SECRET`) |
+| POST | `/api/aes/callback` | Signed call-back from the provider (no session; HMAC signature) |
 
 ## Trucking (USA) and Import
 

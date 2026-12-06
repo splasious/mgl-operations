@@ -18,6 +18,7 @@ MODULES = {  # module folder: (built file, page served by the server)
     'integrations': (None, None),   # API & Integrations: writes server/public/integrations.html itself
     'rates': (None, None),   # Rate Search & History: writes server/public/rates.html itself
     'tracking': (None, None),   # Shipment Tracking: writes server/public/tracking.html itself
+    'aes': (None, None),   # AES / ITN: writes server/public/aes.html itself
 }
 if not os.path.isdir(os.path.join(ROOT, 'node_modules', 'jspdf')):
     sys.exit('Run "npm install" in the project folder first.')

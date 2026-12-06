@@ -3,7 +3,7 @@
  * Saving anything needs the person's password; every change goes to the audit log (field names only, never values)
  * and every API administrator gets an email. Keys are write-only: the page sees "set · ends …4f2a", never the key. */
 'use strict';
-module.exports = function admin(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, TRACK, wrap, AUTH, hit }) {
+module.exports = function admin(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, TRACK, AES, wrap, AUTH, hit }) {
   const deny = (res, error, extra = {}) => res.status(403).json({ error, ...extra });
   const guard = (req, res) => {
     if (req.auth?.role !== 'management' || !req.auth.api_admin) { deny(res, 'API & Integrations is for API administrators only'); return false; }
@@ -24,7 +24,7 @@ module.exports = function admin(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, TRAC
       pool.sys('SELECT id, name FROM mgl.carrier ORDER BY name').then(r => r.rows).catch(() => []),
       pool.sys("SELECT id, name, email, (mfa_secret IS NOT NULL) AS mfa, last_login FROM mgl.app_user WHERE api_admin AND active AND role = 'management' ORDER BY name").then(r => r.rows),
       pool.sys("SELECT at, action, detail, actor FROM mgl.audit_log WHERE action LIKE 'INTEGRATION_%' OR action LIKE 'API_ADMIN_%' OR action LIKE 'QBO_%CONNECTED' ORDER BY at DESC LIMIT 100").then(r => r.rows)]);
-    res.json({ can_encrypt: CFG.canEncrypt(), redirect_uri: origin(req) + '/api/qbo/callback', sections, carriers, known_carriers: known, quickbooks: await QBO.connection(), admins, history, me: req.auth.email });
+    res.json({ can_encrypt: CFG.canEncrypt(), redirect_uri: origin(req) + '/api/qbo/callback', aes_callback: origin(req) + '/api/aes/callback', sections, carriers, known_carriers: known, quickbooks: await QBO.connection(), admins, history, me: req.auth.email });
   }));
 
   /* save one section (or one carrier) — all fields checked first, so a form is saved completely or not at all */
@@ -53,7 +53,7 @@ module.exports = function admin(app, { pool, CFG, EMAIL, QBO, AI, CARRIERS, TRAC
     const s = req.params.section, carrierId = CFG.carrierKey(req.body?.carrier_id);
     const out = s === 'email' ? await EMAIL.test(req.auth.email) : s === 'quickbooks' ? await QBO.test() : s === 'ai' ? await AI.test()
       : s === 'inttra' ? await CARRIERS.test('inttra') : s === 'carrier' && carrierId ? await CARRIERS.test('carrier.' + carrierId)
-      : s === 'carrier-track' && carrierId ? await TRACK.test(carrierId) : null;
+      : s === 'carrier-track' && carrierId ? await TRACK.test(carrierId) : s === 'aes' && AES ? await AES.test() : null;
     if (!out) return res.status(404).json({ error: 'Unknown section' });
     const key = s === 'carrier' ? 'carrier.' + carrierId : s === 'carrier-track' ? 'track.' + carrierId : s;
     await CFG.status(key, out.ok, out.message);   // recorded before the page reloads
