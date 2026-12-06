@@ -314,7 +314,7 @@ Booking API routes: `GET/PUT /api/bookings[/:ref]`, `GET /api/booking-register`,
 
 `public/dashboard.html`, served at `/dashboard.html`, reads every module **read-only** and links them by MGL Ref.
 
-**Setup.** In Settings, set *Source = PostgreSQL server*, the API URL and the key. Run `npm run migrate` to apply `sql/005_mgl_mis_schema.sql`.
+**Setup.** In Settings, set *Source = PostgreSQL server*, the API URL and the key. Run `npm run migrate` to apply `sql/005_mgl_mis_schema.sql` and `sql/018_mgl_mis_invoiced.sql`.
 
 **Database objects**
 
@@ -323,19 +323,41 @@ Booking API routes: `GET/PUT /api/bookings[/:ref]`, `GET /api/booking-register`,
 | `mgl.mis_report` | Saved custom reports, shared with the team; `pinned` puts a report on My dashboard |
 | `mgl.mis_target` | Monthly targets: revenue, gp, margin, win_rate, bookings, teu, receipts, new_customers |
 | `mgl.v_mis_job_360` | One row per MGL Ref across quotation, booking and dock receipt |
-| `mgl.v_mis_monthly` | 24-month KPI roll-up, ready for Power BI, Excel or Metabase |
+| `mgl.v_mis_job_chain` | `v_mis_job_360` plus every later step: booking confirmed, dock receipt received, EEI filing / ITN and its deadline, departed (tracking), House B/L released, invoiced and paid, with invoiced USD, GP and open balance per job |
+| `mgl.v_mis_monthly` | 24-month KPI roll-up on won quotations (the sales pipeline), ready for Power BI, Excel or Metabase |
+| `mgl.v_mis_monthly_finance` | 24 months on invoiced actuals: invoiced revenue, GP, margin, invoices, credit notes, invoices paid, days to pay, won quotations and the revenue / GP targets |
+| `mgl.fx_usd(currency)`, `mgl.inv_revenue_usd(...)`, `mgl.inv_gp_usd(...)` | The USD conversion and the signed revenue / GP of one invoice (a credit note is negative), shared by the views |
+
+All views use the caller's row-level security (`security_invoker`), so a director sees only their team's jobs and invoices.
 
 **API**
 
 | Route | Purpose |
 |---|---|
-| `GET /api/mis/data` | One call returning quotes, bookings, carrier requests, scorecard, dock receipts, CRM companies, activities, jobs, compliance, targets and the monthly view |
+| `GET /api/mis/data` | One call returning quotes, bookings, carrier requests, scorecard, dock receipts, CRM companies, activities, jobs (full chain), invoices, EEI filings, AES rejections / corrections, used vehicles (VINs), compliance, targets and the monthly view |
 | `GET/PUT/DELETE /api/mis/reports[/:id]` | Saved reports |
 | `PUT /api/mis/targets` | Body `{items:[{period:"2026-11", metric:"revenue", value:150000}]}` |
 | `POST /api/mis/email` | Emails PDF / Excel / CSV attachments (max 3 files, 15 MB) |
 | `/api/ai` tasks `mis_insights`, `mis_ask`, `mis_build_report` | Management commentary, Q&A, plain-English → report spec |
 
-**Revenue definition.** Revenue = accepted quotations (sell, USD) by quote date. When the Invoicing / QuickBooks module is added, point the revenue measure to invoiced actuals.
+**Revenue definition.**
+
+- **Revenue and gross profit = invoiced**, from the Invoice module, by invoice date. Revenue is net of tax (the subtotal), converted to USD. Credit notes are deducted. Draft and void invoices do not count.
+- **Won quotations** (accepted quotations, sell in USD, by quote date) are the **sales pipeline**, shown separately as *Won quotations* and *Win rate*.
+- Targets compare against invoiced revenue and invoiced GP.
+- USD rates for invoices in other currencies: EUR 1.08, GBP 1.27, AED 0.2723, INR 0.0119, CNY 0.138, CAD 0.72, MXN 0.05 (`mgl.fx_usd`).
+
+**Job chain (Job tracker 360).** Every MGL Ref is followed through Quotation → Booking → Dock receipt → ITN → Departed → B/L released → Invoiced → Paid, with the date of each step and the days between steps. *Billing* is one of: Paid, Invoiced — open, Shipped — invoice in draft, Shipped — not invoiced, Not shipped yet. A job counts as shipped when it has departed (tracking) or its House B/L is released.
+
+**Prebuilt reports added with invoiced revenue**
+
+| Group | Reports |
+|---|---|
+| Finance | Invoiced revenue & GP vs target · Invoiced revenue & GP by month and team · Quoted vs invoiced profit per job · Quoted vs invoiced profit by customer · Shipped but not invoiced · Receivables by customer & days to pay · Receivables aging by customer |
+| AES / ITN (compliance) | ITN on time by team · ITN on time by month · Late and overdue ITNs · AES rejections & corrections by cause · Used vehicles exported by destination & month · VIN register (used vehicles) · Control report — second check & authorizations (sent without a second check, authorization missing or expired) · Control findings by team |
+| Jobs | Jobs by billing status (plus the existing stage and job list) |
+
+*ITN on time* means AES accepted the filing (ITN received) before the filing deadline (New York time). A filing under an exemption is not counted.
 
 ## 12. Documentation — Master B/L (SI) + MGL House B/L
 

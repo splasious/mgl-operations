@@ -113,7 +113,7 @@ window.CH = (() => {
   function spark(values, o = {}) {
     const W = 110, H = 30, v = values.map(x => +x || 0), mx = Math.max(...v, 1), mn = Math.min(...v, 0);
     const pts = v.map((x, i) => `${(i / Math.max(1, v.length - 1)) * W},${H - 3 - ((x - mn) / (mx - mn || 1)) * (H - 6)}`).join(' ');
-    return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${o.color || PAL[0]}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+    return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${o.color || PAL[0]}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
   }
   /* tooltip layer */
   let tipEl;

@@ -558,19 +558,46 @@ app.get('/api/mis/data', wrap(async (req, res) => {
     safeQ('SELECT * FROM mgl.v_crm_directory LIMIT 50000'),
     safeQ(`SELECT o.code, o.name AS company, a.type, a.subject, a.due, a.done, a.at, a.by_user FROM mgl.crm_activity a JOIN mgl.crm_org o ON o.id = a.org_id
            WHERE a.at > now() - interval '24 months' OR (a.type = 'Task' AND NOT a.done) ORDER BY a.at DESC LIMIT 50000`),
-    safeQ('SELECT * FROM mgl.v_mis_job_360 ORDER BY created_at DESC LIMIT 20000'),
+    safeQ(`SELECT c.*, to_char(c.departed_at, 'YYYY-MM-DD') AS departed_on, to_char(c.dr_received_at, 'YYYY-MM-DD') AS dr_received_on, to_char(c.dr_delivered_at, 'YYYY-MM-DD') AS dr_delivered_on,
+                  to_char(c.aes_deadline_at, 'YYYY-MM-DD"T"HH24:MI') AS aes_deadline, to_char(c.itn_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD"T"HH24:MI') AS itn_on
+           FROM mgl.v_mis_job_chain c ORDER BY c.created_at DESC LIMIT 20000`),
     safeQ('SELECT * FROM mgl.v_crm_compliance WHERE days_left <= 90 ORDER BY expires'),
     safeQ('SELECT period, metric, value FROM mgl.mis_target ORDER BY period'),
     safeQ('SELECT * FROM mgl.v_mis_monthly')
   ]);
-  const [owners, invoices, people] = await Promise.all([
+  const [owners, invoices, people, aes, aesIssues, vehicles] = await Promise.all([
     safeQ('SELECT mgl_ref, owner_name, team_name FROM mgl.v_job_owner'),
-    safeQ(`SELECT i.inv_no, i.inv_type, i.status, i.mgl_ref, i.customer, i.inv_date, i.due_date, i.currency, i.total, i.paid, i.balance, i.profit, u.name AS owner_name, t.name AS team_name
+    safeQ(`SELECT i.inv_no, i.inv_type, i.status, i.mgl_ref, i.customer, i.inv_date, i.due_date, i.currency, i.subtotal, i.tax, i.total, i.paid, i.balance, i.cost, i.profit, i.bl_no, i.sent_at, i.paid_at, u.name AS owner_name, t.name AS team_name
            FROM mgl.invoice i LEFT JOIN mgl.app_user u ON u.id = i.owner_id LEFT JOIN mgl.team t ON t.id = i.team_id WHERE i.status <> 'Void' ORDER BY i.inv_date DESC NULLS LAST LIMIT 20000`),
-    safeQ(`SELECT u.id, u.name, u.role, t.name AS team FROM mgl.app_user u LEFT JOIN mgl.team t ON t.id = u.team_id WHERE u.active AND ${req.auth.role === 'management' ? 'true' : req.auth.role === 'director' ? 'u.team_id = ' + (+req.auth.team_id || 0) : 'u.id = ' + (+req.auth.id)} ORDER BY t.name, u.name`)
+    safeQ(`SELECT u.id, u.name, u.role, t.name AS team FROM mgl.app_user u LEFT JOIN mgl.team t ON t.id = u.team_id WHERE u.active AND ${req.auth.role === 'management' ? 'true' : req.auth.role === 'director' ? 'u.team_id = ' + (+req.auth.team_id || 0) : 'u.id = ' + (+req.auth.id)} ORDER BY t.name, u.name`),
+    /* AES / ITN: one row per filing, with the controls (second check on the last send, written authorization from the USPPI) */
+    safeQ(`SELECT f.id, f.mgl_ref, f.srn, f.status, f.response, f.itn, f.itn_at, f.exemption, f.channel, f.country_dest, f.mot, f.port_export, f.carrier_scac, f.vessel,
+                  f.usppi_name, f.consignee_name, f.sent_at, f.created_at, f.lines, f.vehicles, f.value_usd, f.errors, f.warnings,
+                  to_char(f.depart_at, 'YYYY-MM-DD') AS depart_on, to_char(f.deadline_at, 'YYYY-MM-DD"T"HH24:MI') AS deadline,
+                  to_char(f.itn_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD"T"HH24:MI') AS itn_on,   -- AES deadlines are wall-clock times at the US port (New York time, as in the AES module)
+                  CASE WHEN f.itn_at IS NOT NULL AND f.deadline_at IS NOT NULL THEN (f.itn_at AT TIME ZONE 'America/New_York') <= f.deadline_at END AS on_time,
+                  round(extract(epoch FROM (f.deadline_at - (f.itn_at AT TIME ZONE 'America/New_York'))) / 3600, 1) AS hours_spare,
+                  (f.deadline_at IS NOT NULL AND f.deadline_at < (now() AT TIME ZONE 'America/New_York')) AS past_deadline,
+                  (SELECT t.second_check FROM mgl.aes_transmission t WHERE t.filing_id = f.id AND t.action <> 'cancel' ORDER BY t.sent_at DESC, t.id DESC LIMIT 1) AS second_check,
+                  (SELECT count(*) FROM mgl.aes_response r WHERE r.filing_id = f.id AND r.kind = 'FATAL')::int AS fatals,
+                  (SELECT count(*) FROM mgl.aes_transmission t WHERE t.filing_id = f.id AND t.action = 'replace')::int AS corrections,
+                  (SELECT CASE WHEN bool_or(z.expires_on IS NULL OR z.expires_on >= current_date) THEN 'ok' WHEN count(z.id) > 0 THEN 'expired' END
+                     FROM mgl.aes_party p JOIN mgl.aes_poa z ON z.revoked_at IS NULL AND ((p.id_no IS NOT NULL AND z.usppi_id = p.id_no) OR lower(z.usppi_name) = lower(p.name))
+                     WHERE p.filing_id = f.id AND p.role = 'usppi') AS poa
+           FROM mgl.aes_filing f ORDER BY f.created_at DESC LIMIT 20000`),
+    /* AES's answers that need work (fatal errors, warnings, verify, compliance alerts) and the corrections sent */
+    safeQ(`SELECT f.mgl_ref, f.srn, r.kind, r.for_action, r.code, r.message, r.received_at AS at FROM mgl.aes_response r JOIN mgl.aes_filing f ON f.id = r.filing_id
+           WHERE r.kind IN ('FATAL','WARNING','VERIFY','COMPLIANCE')
+           UNION ALL
+           SELECT f.mgl_ref, f.srn, 'CORRECTION', t.action, NULL, NULL, t.sent_at
+           FROM mgl.aes_transmission t JOIN mgl.aes_filing f ON f.id = t.filing_id WHERE t.action = 'replace'
+           ORDER BY at DESC LIMIT 20000`),
+    /* used vehicles on EEI filings (VIN level) */
+    safeQ(`SELECT f.mgl_ref, f.srn, f.status, f.itn, f.country_dest, to_char(f.depart_at, 'YYYY-MM-DD') AS depart_on, f.itn_at, f.created_at, v.vin, v.year, v.make_model, v.value_usd, v.title_state
+           FROM mgl.aes_vehicle v JOIN mgl.aes_filing f ON f.id = v.filing_id WHERE f.status <> 'cancelled' ORDER BY f.created_at DESC LIMIT 50000`)
   ]);
   const scope = { role: req.auth.role, name: req.auth.name, team: req.auth.team || null, label: req.auth.role === 'management' ? 'All teams — company-wide' : req.auth.role === 'director' ? `${req.auth.team || 'Your team'} — you and your team members` : 'Your own jobs' };
-  res.json({ generated: new Date().toISOString(), scope, quotes, bookings, requests, carriers, receipts, orgs, activities, jobs, compliance, targets, monthly, owners, invoices, people });
+  res.json({ generated: new Date().toISOString(), scope, quotes, bookings, requests, carriers, receipts, orgs, activities, jobs, compliance, targets, monthly, owners, invoices, people, aes, aes_issues: aesIssues, vehicles });
 }));
 app.get('/api/mis/reports', wrap(async (req, res) => {
   const r = await pool.query('SELECT * FROM mgl.mis_report WHERE shared OR owner=$1 ORDER BY name', [req.user]);

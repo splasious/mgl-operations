@@ -331,7 +331,7 @@ function setup(app, pool, { email, cfg, publicDir }) {
   app.get('/api/portal/summary', async (req, res, next) => {
     try {
       const q = (s, p) => pool.query(s, p).then(r => r.rows).catch(e => { console.error(e.message); return []; });
-      const [stages, quotes, invoices, bls, drs, bookings] = await Promise.all([
+      const [stages, quotes, invoices, invoiced, bls, drs, bookings] = await Promise.all([
         q(`SELECT stage, count(*)::int AS n FROM mgl.job GROUP BY stage`),
         q(`SELECT count(*) FILTER (WHERE status = 'Sent')::int AS open, count(*) FILTER (WHERE status = 'Accepted' AND quote_date >= date_trunc('month', now()))::int AS won_month,
                   coalesce(sum(total_sell_usd) FILTER (WHERE status = 'Accepted' AND quote_date >= date_trunc('year', now())), 0)::float AS won_ytd,
@@ -339,10 +339,12 @@ function setup(app, pool, { email, cfg, publicDir }) {
         q(`SELECT count(*) FILTER (WHERE status IN ('Approved','Sent','Partially paid') AND balance > 0)::int AS open, coalesce(sum(balance) FILTER (WHERE status IN ('Approved','Sent','Partially paid')), 0)::float AS ar,
                   count(*) FILTER (WHERE status IN ('Approved','Sent','Partially paid') AND balance > 0 AND due_date < current_date)::int AS overdue,
                   count(*) FILTER (WHERE status = 'Draft')::int AS drafts FROM mgl.invoice WHERE inv_type = 'Invoice'`),
+        q(`SELECT coalesce(sum(mgl.inv_revenue_usd(inv_type, subtotal, total, tax, currency)), 0)::float AS rev_ytd, coalesce(sum(mgl.inv_gp_usd(inv_type, profit, currency)), 0)::float AS gp_ytd
+           FROM mgl.invoice WHERE status NOT IN ('Draft','Void') AND inv_date >= date_trunc('year', now())`),
         q(`SELECT count(*) FILTER (WHERE status NOT IN ('Released','Cancelled'))::int AS open FROM mgl.bl_file`),
         q(`SELECT count(*) FILTER (WHERE status NOT IN ('Delivered to terminal','Cancelled'))::int AS open FROM mgl.dock_receipt`),
         q(`SELECT count(*) FILTER (WHERE status NOT IN ('Confirmed','Cancelled'))::int AS open FROM mgl.booking`)]);
-      res.json({ scope: req.auth.role === 'management' ? 'All teams' : req.auth.role === 'director' ? (req.auth.team || 'My team') : 'My jobs', stages, quotes: quotes[0] || {}, invoices: invoices[0] || {}, bl_open: bls[0]?.open || 0, dr_open: drs[0]?.open || 0, bookings_open: bookings[0]?.open || 0 });
+      res.json({ scope: req.auth.role === 'management' ? 'All teams' : req.auth.role === 'director' ? (req.auth.team || 'My team') : 'My jobs', stages, quotes: quotes[0] || {}, invoices: { ...(invoices[0] || {}), ...(invoiced[0] || {}) }, bl_open: bls[0]?.open || 0, dr_open: drs[0]?.open || 0, bookings_open: bookings[0]?.open || 0 });
     } catch (e) { next(e); }
   });
   app.get('/api/portal/people', async (req, res, next) => {
@@ -351,8 +353,9 @@ function setup(app, pool, { email, cfg, publicDir }) {
         (SELECT count(*) FROM mgl.job j WHERE j.owner_id = u.id)::int AS jobs,
         (SELECT count(*) FROM mgl.job j WHERE j.owner_id = u.id AND j.stage NOT IN ('CLOSED','CANCELLED'))::int AS open_jobs,
         (SELECT count(*) FROM mgl.quotation q WHERE q.owner_id = u.id AND q.is_current AND q.status = 'Sent')::int AS open_quotes,
+        (SELECT coalesce(sum(mgl.inv_revenue_usd(i.inv_type, i.subtotal, i.total, i.tax, i.currency)), 0) FROM mgl.invoice i WHERE i.owner_id = u.id AND i.status NOT IN ('Draft','Void') AND i.inv_date >= date_trunc('year', now()))::float AS inv_ytd,
+        (SELECT coalesce(sum(mgl.inv_gp_usd(i.inv_type, i.profit, i.currency)), 0) FROM mgl.invoice i WHERE i.owner_id = u.id AND i.status NOT IN ('Draft','Void') AND i.inv_date >= date_trunc('year', now()))::float AS gp_ytd,
         (SELECT coalesce(sum(q.total_sell_usd), 0) FROM mgl.quotation q WHERE q.owner_id = u.id AND q.is_current AND q.status = 'Accepted' AND q.quote_date >= date_trunc('year', now()))::float AS won_ytd,
-        (SELECT coalesce(sum(q.profit_usd), 0) FROM mgl.quotation q WHERE q.owner_id = u.id AND q.is_current AND q.status = 'Accepted' AND q.quote_date >= date_trunc('year', now()))::float AS gp_ytd,
         (SELECT coalesce(sum(i.balance), 0) FROM mgl.invoice i WHERE i.owner_id = u.id AND i.inv_type = 'Invoice' AND i.status IN ('Approved','Sent','Partially paid'))::float AS ar,
         (SELECT count(*) FROM mgl.invoice i WHERE i.owner_id = u.id AND i.inv_type = 'Invoice' AND i.status IN ('Approved','Sent','Partially paid') AND i.balance > 0 AND i.due_date < current_date)::int AS overdue
         FROM mgl.app_user u LEFT JOIN mgl.team t ON t.id = u.team_id WHERE ${scopeSql(req.auth)} ORDER BY t.name NULLS FIRST, u.role DESC, u.name`);
