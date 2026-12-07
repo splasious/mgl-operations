@@ -244,8 +244,8 @@ function check(w, ctx = {}) {
     else if (!PORTS[pe]) add('w', 4, 'shipment.port_export', `Port of export ${pe} is not on Schedule D — check the code (AES refuses an unknown port)`);
     else if (isVessel(mot) && isAirport(pe)) { const alt = portForMode(pe, false); add('w', 4, 'shipment.port_export', `${pe} ${PORTS[pe]} is an airport — vessel exports use the seaport code${alt ? `, here probably ${alt} ${PORTS[alt]}` : ''}`); }
     else if (isAir(mot)) { const alt = portForMode(pe, true); if (alt) add('w', 4, 'shipment.port_export', `${pe} ${PORTS[pe]} is the seaport — air exports use the airport code, here probably ${alt} ${PORTS[alt]} (AES fatal error 133)`); }
-    if (isVessel(mot) && !/^\d{5}$/.test(s.port_unlading || '')) add('e', 4, 'shipment.port_unlading', 'Port of unlading (5-digit Schedule K code of the foreign port) is required for vessel shipments');
-    else if (isAir(mot) && !s.port_unlading) add('w', 4, 'shipment.port_unlading', 'Port of unlading (airport code) is missing');
+    /* 15 CFR 30.6(b)(4): Schedule K code for exports by sea; not required for air, truck, rail, mail */
+    if (isVessel(mot) && !/^\d{5}$/.test(s.port_unlading || '')) add('e', 4, 'shipment.port_unlading', 'Port of unlading (5-digit Schedule K code of the foreign port where the goods come off the vessel) is required for vessel shipments');
     if (!s.depart_date) add('e', 4, 'shipment.depart_date', 'Date of export (planned departure) is missing');
     if ([...VESSEL, ...AIR, ...RAIL, '30', '31'].includes(mot)) {
       if (!s.carrier_scac) add('e', 4, 'shipment.carrier_scac', `Carrier ${isAir(mot) ? 'IATA code' : 'SCAC'} is missing`);

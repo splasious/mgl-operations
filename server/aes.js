@@ -202,7 +202,7 @@ module.exports = function aes(app, { pool, wrap, tx, CFG, EMAIL, hit }) {
     const country = consignee.country && consignee.country !== 'US' ? consignee.country : await countryOf(db, tr?.pod_code, finalDest, pod);
     consignee.country = consignee.country || country;
     const motCode = dr ? (dr.kind === 'roro' ? '10' : '11') : MOT_BY_MODE[mode] || (mode ? '' : '11');
-    const un = await unlading(ref, { dr_id: dr?.id || null, bl_id: bl?.id || null, mot: motCode, country }).catch(() => null), unl = un?.same[0]?.code || '';
+    const un = await unlading(ref, { dr_id: dr?.id || null, bl_id: bl?.id || null, mot: motCode, country }).catch(() => null), unl = R.VESSEL.includes(motCode) ? un?.same[0]?.code || '' : '';   // only sea exports report it
     const carrierName = bk?.carrier_name || bk?.confirmed_carrier || dr?.carrier || bl?.carrier || '';
     const scac = (SCAC_BY_NAME.find(([re]) => re.test(carrierName)) || [])[1] || (carrierName ? (await db.query("SELECT upper(scac) AS s FROM mgl.crm_org WHERE scac ~ '^[A-Za-z]{4}$' AND (lower(name) = lower($1) OR lower(name) LIKE lower($1) || ' %') LIMIT 1", [carrierName]).catch(() => ({ rows: [] }))).rows[0]?.s : '') || '';
     const cut = [dr?.doc_cutoff, vehicles.length ? dr?.title_cutoff : null].filter(Boolean).sort()[0] || dr?.port_cutoff || null;

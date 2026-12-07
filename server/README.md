@@ -558,6 +558,8 @@ LCL, break-bulk and RoRo use *Received at CFS / terminal → Loaded → Departed
     - an airport used for a vessel shipment;
     - a seaport used for an air shipment when the same city has an airport code (e.g. 5201 → 5206), which AES rejects with fatal error 133.
   - *Port of Unlading* (5-digit Schedule K) shows the foreign port taken from the records (booking → dock receipt → B/L → job).
+  - Only exports by sea report a Port of Unlading (15 CFR 30.6(b)(4)). For air, truck, rail and mail the field says *Not needed* and nothing is checked.
+  - Staff can type a port name instead of the code. It becomes the code AES already accepted from MGL for that port. If MGL has never filed to the port, the field says so and points to Schedule K.
   - It also lists the codes AES already accepted from MGL: first for that port (matched by UN/LOCODE from tracking, else by port name and country), then for other ports in the same country. One click fills the field.
   - *Prepare filing* and *Fill from records* fill the code AES accepted for the same port before.
   - New ports are looked up in CBP's Schedule K list, linked under the field. The US Army Corps of Engineers maintains Schedule K, and Census announces changes in its AES bulletins.

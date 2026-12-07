@@ -327,7 +327,7 @@ function step1(routed) {
   ${g3(fld('shipment.filing_type', 'Filing type', { opts: OPTS.ftype, blank: false, hint: 'Routed: the foreign buyer authorized MGL — the FPPI is then added in Step 2.' }),
     fld('shipment.mot', 'Mode of Transport (MOT)', { req: '*', opts: OPTS.mot, src: s }),
     fld('shipment.port_export', 'Port of Export', { req: '*', list: 'dl-ports', max: 40, ph: '5201 or Miami', hint: '<span class="pnm" data-pn="export"></span>Schedule D code (4 digits) — where the goods leave the U.S. Type the code or the city.' }),
-    fld('shipment.port_unlading', 'Port of Unlading', { req: 'c', list: 'dl-unl', max: 5, ph: '5 digits', hint: `<span class="pnm" data-pn="unlading"></span>Schedule K code (5 digits) of the foreign port — required for vessel. Find it in <a href="${SCHED_K}" target="_blank" rel="noopener">CBP’s Schedule K list ↗</a> (search the port name).` }),
+    fld('shipment.port_unlading', 'Port of Unlading', { req: 'c', list: 'dl-unl', max: 40, ph: '5 digits or port name', hint: `<span class="pnm" data-pn="unlading"></span>Schedule K code (5 digits) of the foreign port where the goods come off the vessel — ocean exports only. Find it in <a href="${SCHED_K}" target="_blank" rel="noopener">CBP’s Schedule K list ↗</a> (search the port name).` }),
     fld('shipment.depart_date', 'Departure Date', { req: '*', type: 'date', src: s }),
     fld('shipment.depart_time', 'Departure time', { type: 'time', hint: 'Optional — makes the deadline exact.' }),
     fld('shipment.state_origin', 'Origin State', { req: '*', opts: OPTS.state, hint: 'Where the goods start the journey to the port.' }),
@@ -502,10 +502,19 @@ function runChecks() {
 /* ---------------- ports: the name under the code; for the port of unlading, the codes AES accepted from MGL before ---------------- */
 const SCHED_K = 'https://www.cbp.gov/sites/default/files/2024-08/ACE%20Appendix%20F%20Schedule%20K_21_8_2024_v1_508_0.pdf';
 const unlName = c => (FD?.unlading?.known?.[c] || [])[0] || '';
+const nameKey = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+/* a typed port name → the Schedule K codes AES already accepted from MGL for a port of that name */
+function unlByName(q) {
+  const k = nameKey(q); if (k.length < 3) return [];
+  return Object.entries(FD?.unlading?.known || {}).filter(([, [n]]) => (' ' + nameKey(n)).includes(' ' + k)).sort((a, b) => b[1][1] - a[1][1]).map(([c]) => c);
+}
 function paintPorts() {
   const s = W.shipment, pe = String(s.port_export || '').trim(), pu = String(s.port_unlading || '').trim(), U = FD.unlading || {}, ed = !ro();
   const ex = $('#f-out [data-pn="export"]'); if (ex) ex.innerHTML = R.PORTS[pe] ? `<b class="okn">${esc(R.PORTS[pe])}</b>` : '';
   const un = $('#f-out [data-pn="unlading"]'); if (!un) return;
+  if (R.AIR.includes(s.mot) || (s.mot && !R.VESSEL.includes(s.mot))) { un.innerHTML = `<b>Not needed for ${R.AIR.includes(s.mot) ? 'air' : 'this mode'}</b> <span class="in">— only exports by sea report it (15 CFR 30.6(b)(4)); leave it empty.</span> `; return; }
+  if (pu && !/^\d+$/.test(pu)) { const hits = unlByName(pu); un.innerHTML = hits.length > 1 ? `<span class="pns">MGL has ${hits.length} codes for “${esc(pu)}”: ${hits.slice(0, 5).map(c => `${ed ? `<button type="button" class="lnk mono" data-act="use-unl" data-code="${esc(c)}">${esc(c)}</button>` : esc(c)} ${esc(unlName(c))}`).join(' · ')}</span> `
+    : `<b>No Schedule K code known for “${esc(pu)}” yet</b> <span class="in">— MGL has not filed to this port before. Look it up in CBP’s Schedule K list (link below) and type the 5 digits; after AES accepts it, the name works here.</span> `; return; }
   const k = U.known?.[pu], use = x => ed && x.code !== pu ? `<button type="button" class="lnk mono" data-act="use-unl" data-code="${esc(x.code)}" title="Use this code">${esc(x.code)}</button>` : `<b class="mono">${esc(x.code)}</b>`;
   const sugg = (xs, why) => xs.length ? `<span class="pns">${why}: ${xs.map(x => `${use(x)} ${esc(x.pod || '')} <span class="in">(${plural(x.n, 'accepted filing')})</span>`).join(' · ')}</span>` : '';
   un.innerHTML = [
@@ -725,6 +734,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.k && view === 'filing' && t.closest('#f-out') && (t.tagName === 'SELECT' || t.type === 'checkbox')) return onField(t);
   if (t.dataset.k === 'shipment.port_export' && view === 'filing' && t.value && !/^\d{4}$/.test(t.value.trim())) { const c = R.findPort(t.value); if (c) { t.value = c; return onField(t); } }
+  if (t.dataset.k === 'shipment.port_unlading' && view === 'filing' && t.value && !/^\d+$/.test(t.value.trim())) { const h = unlByName(t.value); if (h.length === 1) { t.value = h[0]; return onField(t); } }
   if (t.dataset.link && view === 'filing') { LINK[t.dataset.link] = t.value || null; DIRTY = true; scheduleCheck(); return; }
   if (t.id === 'r-veh') return renderReg();
   if (t.id === 'a-all') return renderAtt();
