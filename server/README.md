@@ -551,6 +551,17 @@ LCL, break-bulk and RoRo use *Received at CFS / terminal → Loaded → Departed
 **The worksheet** follows ACE's AESDirect screens in order: Shipment → Parties (USPPI, ultimate / intermediate consignee, FPPI for routed exports, authorized agent = MGL from Settings) → Commodities (Schedule B, quantities, value, origin, license / exemption code, used vehicles with VIN / title / state) → Transportation (SCAC / IATA, vessel, booking no., containers and seals) → Send.
 
 - Every field has a **Copy** button, and *Copy all (ACE order)* copies the whole filing as text for keying into ACE.
+- **Ports.**
+  - *Port of Export* holds the full Census Schedule D list (April 2025, plus CBP's 4601 / 4701). The official port name shows under the code. Staff can type the code or the city (e.g. `Baltimore` becomes `1303`), and the pick list puts MGL's usual ports first.
+  - The checks warn on:
+    - a code that is not on Schedule D;
+    - an airport used for a vessel shipment;
+    - a seaport used for an air shipment when the same city has an airport code (e.g. 5201 → 5206), which AES rejects with fatal error 133.
+  - *Port of Unlading* (5-digit Schedule K) shows the foreign port taken from the records (booking → dock receipt → B/L → job).
+  - It also lists the codes AES already accepted from MGL: first for that port (matched by UN/LOCODE from tracking, else by port name and country), then for other ports in the same country. One click fills the field.
+  - *Prepare filing* and *Fill from records* fill the code AES accepted for the same port before.
+  - New ports are looked up in CBP's Schedule K list, linked under the field. The US Army Corps of Engineers maintains Schedule K, and Census announces changes in its AES bulletins.
+  - The learned list reads every branch's accepted filings, but only port names and codes are shown.
 - **Checks run on every change.** They cover the usual AES fatal errors and warnings:
   - missing or invalid USPPI / consignee details, EIN 9 digits, ZIP;
   - Schedule B 10 digits, value in whole dollars, quantities per UOM, license code vs. ECCN;

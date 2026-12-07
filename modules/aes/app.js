@@ -284,7 +284,7 @@ function renderFiling() {
   const f = FD.filing, L = FD.links, s = W.shipment, routed = s.filing_type === 'routed', used = W.vehicles.length > 0 || W.lines.some(l => l.used_vehicle);
   const parties = [W.usppi.name, W.consignee.name && W.consignee.name + (W.consignee.country ? ', ' + W.consignee.country : '')].filter(Boolean).join(' → ');
   const head = `<div class="vh"><div><div class="refline"><span class="refchip"><span><small>MGL ref</small><strong>${esc(f.ref)}</strong></span></span><span class="refchip"><span><small>SRN</small><strong class="mono">${esc(f.srn)}</strong></span></span>${stPill(f)}${envBadge(FD.environment)}</div>
-    <h1 style="margin-top:8px">EEI worksheet</h1><p>${esc([used ? plural(W.vehicles.length, 'used vehicle') : plural(W.lines.length, 'line'), parties, [s.port_export && (R.PORTS[s.port_export] || s.port_export), s.port_unlading].filter(Boolean).join(' → '), [s.carrier_scac, s.vessel, s.voyage].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</p></div>
+    <h1 style="margin-top:8px">EEI worksheet</h1><p>${esc([used ? plural(W.vehicles.length, 'used vehicle') : plural(W.lines.length, 'line'), parties, [s.port_export && (R.PORTS[s.port_export] || s.port_export), s.port_unlading && (unlName(s.port_unlading) ? `${unlName(s.port_unlading)} (${s.port_unlading})` : s.port_unlading)].filter(Boolean).join(' → '), [s.carrier_scac, s.vessel, s.voyage].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</p></div>
     <div class="hdr-acts">${ro() ? '' : '<button class="btn" data-act="prefill" title="Fill empty fields from Booking, Dock Receipt, B/L and CRM">Fill from records</button>'}<button class="btn" data-act="copyall">Copy all (ACE order)</button><button class="btn" data-act="print">Print</button>
     <a class="btn" href="https://ace.cbp.gov/" target="_blank" rel="noopener">Open ACE ↗</a>${!f.sent_at && !f.itn ? '<button class="btn btn-d" data-act="del">Delete</button>' : ''}</div></div>`;
   const att = openAtt(f), attH = att.length ? `<section class="card attl" style="margin-bottom:16px">${att.map(a => `<div class="tk-att ${a.level}"><div class="atti">${a.level === 'high' ? '!' : a.level === 'med' ? '▲' : 'i'}</div><div class="attb"><div class="atth"><b>${esc(a.text)}</b><span class="sp"></span><button class="btn btn-s btn-g" data-act="handled" data-id="${f.id}" data-key="${esc(a.key)}" data-on="1">Handled</button></div><p style="margin-bottom:0">${esc(a.hint)}</p></div></div>`).join('')}</section>` : '';
@@ -294,7 +294,8 @@ function renderFiling() {
   <nav class="acebar" aria-label="ACE steps"><a href="#" data-step="s1">Step 1: Shipment</a><a href="#" data-step="s2">Step 2: Parties</a><a href="#" data-step="s3">Step 3: Commodities</a><a href="#" data-step="s4">Step 4: Transportation</a><a href="#" data-step="s5" class="api-a">Send to AES</a></nav>
   ${step1(routed)}${step2(routed)}${step3(used)}${step4()}<div id="s5w">${step5()}</div><div id="sb"></div></div>
   <aside class="side"><section class="card" id="vd"></section><section class="card" id="checks"></section>${itnCard()}${linksCard()}${histCard()}</aside></div>
-  <datalist id="dl-ports">${Object.entries(R.PORTS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</datalist>
+  <datalist id="dl-ports">${[...R.PORTS_MGL, ...Object.keys(R.PORTS).filter(k => !R.PORTS_MGL.includes(k)).sort()].map(k => `<option value="${k}">${esc(R.PORTS[k])}</option>`).join('')}</datalist>
+  <datalist id="dl-unl">${Object.entries(FD.unlading?.known || {}).map(([k, [p, n]]) => `<option value="${esc(k)}">${esc([p, plural(n, 'accepted filing')].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
   <datalist id="dl-uom">${Object.entries(R.UOM).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</datalist>
   <datalist id="dl-lic">${Object.entries(R.LICENSE).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</datalist>`;
   runChecks();
@@ -325,8 +326,8 @@ function step1(routed) {
   return `<section class="card step" id="s1"><h2><span class="num">1</span>Step 1: Shipment <span class="r">${tagm('m')}</span></h2>${s ? `<p class="hint" style="margin:-6px 0 12px">Filled from ${esc(s[1])}.</p>` : ''}
   ${g3(fld('shipment.filing_type', 'Filing type', { opts: OPTS.ftype, blank: false, hint: 'Routed: the foreign buyer authorized MGL — the FPPI is then added in Step 2.' }),
     fld('shipment.mot', 'Mode of Transport (MOT)', { req: '*', opts: OPTS.mot, src: s }),
-    fld('shipment.port_export', 'Port of Export', { req: '*', list: 'dl-ports', max: 4, ph: '5201', hint: 'Schedule D code (4 digits) — where the goods leave the U.S.' }),
-    fld('shipment.port_unlading', 'Port of Unlading', { req: 'c', max: 5, ph: '45313', hint: 'Schedule K code (5 digits) — required for vessel.' }),
+    fld('shipment.port_export', 'Port of Export', { req: '*', list: 'dl-ports', max: 40, ph: '5201 or Miami', hint: '<span class="pnm" data-pn="export"></span>Schedule D code (4 digits) — where the goods leave the U.S. Type the code or the city.' }),
+    fld('shipment.port_unlading', 'Port of Unlading', { req: 'c', list: 'dl-unl', max: 5, ph: '5 digits', hint: `<span class="pnm" data-pn="unlading"></span>Schedule K code (5 digits) of the foreign port — required for vessel. Find it in <a href="${SCHED_K}" target="_blank" rel="noopener">CBP’s Schedule K list ↗</a> (search the port name).` }),
     fld('shipment.depart_date', 'Departure Date', { req: '*', type: 'date', src: s }),
     fld('shipment.depart_time', 'Departure time', { type: 'time', hint: 'Optional — makes the deadline exact.' }),
     fld('shipment.state_origin', 'Origin State', { req: '*', opts: OPTS.state, hint: 'Where the goods start the journey to the port.' }),
@@ -494,7 +495,25 @@ function runChecks() {
     : `<div class="verdict no"><b>May be exempt</b><span>${ex.allowed.map(x => esc(x.text)).join(' · ')}</span></div><p class="hint" style="margin:0">Mark it exempt in Step 5, or file anyway.</p>`}
     ${used ? '<p class="hint" style="margin:8px 0 0">Used vehicles: always filed, at least 72 hours before export, with the titles to CBP (19 CFR 192.2).</p>' : ''}`;
   $('#dl').innerHTML = deadlineH(); $('#s5w').innerHTML = step5();
+  paintPorts();
   $('#sb').innerHTML = DIRTY ? `<div class="savebar"><span class="dirty-dot"></span><span>Unsaved changes${E.length ? ` · ${plural(E.length, 'error')}` : ''}</span><span class="sp"></span><button class="btn" data-act="discard">Discard</button><button class="btn btn-p" data-act="save">Save</button></div>` : '';
+}
+
+/* ---------------- ports: the name under the code; for the port of unlading, the codes AES accepted from MGL before ---------------- */
+const SCHED_K = 'https://www.cbp.gov/sites/default/files/2024-08/ACE%20Appendix%20F%20Schedule%20K_21_8_2024_v1_508_0.pdf';
+const unlName = c => (FD?.unlading?.known?.[c] || [])[0] || '';
+function paintPorts() {
+  const s = W.shipment, pe = String(s.port_export || '').trim(), pu = String(s.port_unlading || '').trim(), U = FD.unlading || {}, ed = !ro();
+  const ex = $('#f-out [data-pn="export"]'); if (ex) ex.innerHTML = R.PORTS[pe] ? `<b class="okn">${esc(R.PORTS[pe])}</b>` : '';
+  const un = $('#f-out [data-pn="unlading"]'); if (!un) return;
+  const k = U.known?.[pu], use = x => ed && x.code !== pu ? `<button type="button" class="lnk mono" data-act="use-unl" data-code="${esc(x.code)}" title="Use this code">${esc(x.code)}</button>` : `<b class="mono">${esc(x.code)}</b>`;
+  const sugg = (xs, why) => xs.length ? `<span class="pns">${why}: ${xs.map(x => `${use(x)} ${esc(x.pod || '')} <span class="in">(${plural(x.n, 'accepted filing')})</span>`).join(' · ')}</span>` : '';
+  un.innerHTML = [
+    /^\d{5}$/.test(pu) ? (k ? `<b class="okn">${esc(k[0] || 'Known code')}</b> <span class="in">— AES accepted it on ${plural(k[1], 'MGL filing')}</span>` : '<b>New code for MGL</b> <span class="in">— check it in Schedule K before sending</span>') : '',
+    U.pod ? `<span class="pns">Foreign port on the records: <b>${esc(U.pod)}</b>${U.pod_code ? ` <span class="mono in">${esc(U.pod_code)}</span>` : ''}</span>` : '',
+    (U.same || []).some(x => x.code === pu) ? '' : sugg(U.same || [], 'Used before for this port'),
+    (U.country || []).some(x => x.code === pu) || (U.same || []).length ? '' : sugg(U.country || [], 'Other ports MGL used in ' + esc(R.COUNTRIES[s.country_dest] || 'this country'))
+  ].filter(Boolean).map(x => x + ' ').join('');
 }
 
 /* ---------------- editing ---------------- */
@@ -554,7 +573,7 @@ async function copyText(t, what) { try { await navigator.clipboard.writeText(t);
 function copyAll() {
   const f = FD.filing, s = W.shipment, L = [], add = (l, v) => { if (v !== '' && v != null) L.push(`${l}: ${v}`); }, party = (t, r) => { L.push('', t); for (const [k, l] of PARTY_F[r].map(([k, l]) => [k, l])) add(l, aceVal(`${r}.${k}`)); };
   L.push(`EEI — ${f.ref} — SRN ${f.srn}`, '', 'STEP 1 · SHIPMENT'); add('Shipment Reference Number', f.srn); add('Filing Option', '2 – Predeparture'); add('Mode of Transport', s.mot && `${s.mot} – ${R.MOT[s.mot] || ''}`);
-  add('Port of Export', s.port_export); add('Port of Unlading', s.port_unlading); add('Departure Date', aceVal('shipment.depart_date')); add('Origin State', s.state_origin); add('Country of Destination', s.country_dest);
+  add('Port of Export', s.port_export && [s.port_export, R.PORTS[s.port_export] && `(${R.PORTS[s.port_export]})`].filter(Boolean).join(' ')); add('Port of Unlading', s.port_unlading && [s.port_unlading, unlName(s.port_unlading) && `(${unlName(s.port_unlading)})`].filter(Boolean).join(' ')); add('Departure Date', aceVal('shipment.depart_date')); add('Origin State', s.state_origin); add('Country of Destination', s.country_dest);
   add('Inbond Type', s.inbond); add('Routed Transaction', s.filing_type === 'routed' ? 'Yes' : 'No'); add('Related Companies', s.related === 'Y' ? 'Yes' : s.related === 'N' ? 'No' : ''); add('Hazardous Material', s.hazmat === 'Y' ? 'Yes' : 'No');
   L.push('', 'STEP 2 · PARTIES'); party('USPPI', 'usppi'); party('ULTIMATE CONSIGNEE', 'consignee'); if (W.intermediate.name) party('INTERMEDIATE CONSIGNEE', 'intermediate'); if (s.filing_type === 'routed') party('FPPI', 'fppi'); party('AUTHORIZED AGENT', 'agent');
   L.push('', 'STEP 3 · COMMODITIES');
@@ -674,6 +693,7 @@ document.addEventListener('click', async e => {
     case 'save': return save(t);
     case 'discard': if (!confirm('Discard the unsaved changes?')) return; DIRTY = false; return loadFiling(curId, true);
     case 'prefill': return prefill(t);
+    case 'use-unl': { if (ro()) return; setP(W, 'shipment.port_unlading', t.dataset.code); DIRTY = true; const i = $('#f-out [data-k="shipment.port_unlading"]'); if (i) i.value = t.dataset.code; return runChecks(); }
     case 'copy': return copyText(aceVal(t.dataset.k), t.closest('.af')?.querySelector('.lb')?.textContent.replace(/[*◆]/g, '').trim() || t.getAttribute('aria-label')?.replace(/^Copy /, ''));
     case 'copyall': return copyAll();
     case 'print': return window.print();
@@ -704,6 +724,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.k && view === 'filing' && t.closest('#f-out') && (t.tagName === 'SELECT' || t.type === 'checkbox')) return onField(t);
+  if (t.dataset.k === 'shipment.port_export' && view === 'filing' && t.value && !/^\d{4}$/.test(t.value.trim())) { const c = R.findPort(t.value); if (c) { t.value = c; return onField(t); } }
   if (t.dataset.link && view === 'filing') { LINK[t.dataset.link] = t.value || null; DIRTY = true; scheduleCheck(); return; }
   if (t.id === 'r-veh') return renderReg();
   if (t.id === 'a-all') return renderAtt();

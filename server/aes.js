@@ -122,10 +122,10 @@ module.exports = function aes(app, { pool, wrap, tx, CFG, EMAIL, hit }) {
   }
   const portExport = (code, name, mode) => mode === 'AIR' && /miami/i.test(name || '') ? '5206' : PORT_BY_LOCODE[code] || (PORT_BY_NAME.find(([re]) => re.test(name || '')) || [])[1] || '';
   async function countryOf(db, code, ...texts) {
-    if (/^[A-Z]{2}[A-Z0-9]{3}$/.test(code || '') && code.slice(0, 2) !== 'US') return code.slice(0, 2);
+    if (/^[A-Z]{2}[A-Z0-9]{3}$/.test(code || '') && code.slice(0, 2) !== 'US' && R.COUNTRIES[code.slice(0, 2)]) return code.slice(0, 2);
     for (const t of texts) {
       const s = String(t || ''); if (!s) continue;
-      const m = /\(([A-Z]{2})[A-Z0-9]{3}\)/.exec(s.toUpperCase()); if (m && m[1] !== 'US') return m[1];
+      const m = /\(([A-Z]{2})[A-Z0-9]{3}\)/.exec(s.toUpperCase()); if (m && m[1] !== 'US' && R.COUNTRIES[m[1]] && !COUNTRY_BY_NAME[m[0].slice(1, -1).toLowerCase()]) return m[1];   // a UN/LOCODE like (NGAPP), not a place name like (APAPA)
       const tail = s.split(/[,\n]/).map(x => x.trim().toLowerCase()).filter(Boolean).pop(); if (tail && COUNTRY_BY_NAME[tail] && COUNTRY_BY_NAME[tail] !== 'US') return COUNTRY_BY_NAME[tail];
       const city = s.split(/[,(\n]/)[0].trim().toLowerCase();
       if (city.length >= 3) {
@@ -134,6 +134,32 @@ module.exports = function aes(app, { pool, wrap, tx, CFG, EMAIL, hit }) {
       }
     }
     return '';
+  }
+  /* Port of unlading (Schedule K): the foreign port this shipment goes to, and the codes AES already accepted from MGL —
+     for the same port (UN/LOCODE from tracking, else the port name + country) and for other ports in the same country.
+     Read across branches on purpose: only port names and codes leave here, never refs or parties. */
+  const POD_SQL = `coalesce(nullif(trim(b.pod), ''), nullif(trim(d.pod), ''), nullif(trim(l.pod), ''), nullif(trim(b.payload->'form'->>'pod'), ''), j.destination, '')`;
+  const podKey = p => String(p || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(',')[0].replace(/[^a-z0-9]+/g, ' ').trim();
+  async function unlading(ref, { dr_id = null, bl_id = null, mot = '', country = '' } = {}) {
+    const [cur, used] = await Promise.all([
+      pool.sys(`SELECT ${POD_SQL} AS pod, t.pod_code FROM mgl.job j LEFT JOIN mgl.booking b ON b.mgl_ref = j.mgl_ref LEFT JOIN mgl.dock_receipt d ON d.id = $2
+          LEFT JOIN mgl.bl_file l ON l.id = $3 LEFT JOIN mgl.track_shipment t ON t.mgl_ref = j.mgl_ref WHERE j.mgl_ref = $1`, [ref, dr_id, bl_id]).then(r => r.rows[0] || {}),
+      pool.sys(`SELECT f.port_unlading AS code, f.country_dest AS country, f.mot, ${POD_SQL} AS pod, t.pod_code FROM mgl.aes_filing f JOIN mgl.job j ON j.mgl_ref = f.mgl_ref
+          LEFT JOIN mgl.booking b ON b.mgl_ref = f.mgl_ref LEFT JOIN mgl.dock_receipt d ON d.id = f.dr_id LEFT JOIN mgl.bl_file l ON l.id = f.bl_id LEFT JOIN mgl.track_shipment t ON t.mgl_ref = f.mgl_ref
+          WHERE f.itn IS NOT NULL AND f.port_unlading ~ '^[0-9]{5}$' ORDER BY f.itn_at DESC NULLS LAST LIMIT 5000`).then(r => r.rows)]);
+    const pod = String(cur.pod || '').split('\n')[0].trim().slice(0, 80), key = podKey(pod), group = m => R.VESSEL.includes(m) ? 'v' : R.AIR.includes(m) ? 'a' : '';
+    const known = {}, same = {}, ctry = {};
+    for (const u of used) {
+      const name = String(u.pod || '').split('\n')[0].trim().slice(0, 80), k = known[u.code] = known[u.code] || { code: u.code, n: 0, names: {}, country: u.country || '' };
+      k.n++; if (name) k.names[name] = (k.names[name] || 0) + 1;
+      if (group(mot) && group(u.mot) && group(u.mot) !== group(mot)) continue;
+      const hit = (cur.pod_code && u.pod_code === cur.pod_code) || (key && podKey(u.pod) === key && (!country || !u.country || u.country === country));
+      if (hit) same[u.code] = (same[u.code] || 0) + 1; else if (country && u.country === country) ctry[u.code] = (ctry[u.code] || 0) + 1;
+    }
+    const label = c => Object.entries(known[c].names).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+    const list = o => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([code, n]) => ({ code, n, pod: label(code) }));
+    return { pod, pod_code: cur.pod_code || '', same: list(same), country: list(ctry).filter(x => !same[x.code]),
+      known: Object.fromEntries(Object.values(known).sort((a, b) => b.n - a.n).slice(0, 400).map(k => [k.code, [label(k.code), k.n]])) };
   }
   /* the worksheet for a new filing (nothing is saved here) */
   async function prefill(db, ref, { dr_id, bl_id } = {}) {
@@ -175,15 +201,17 @@ module.exports = function aes(app, { pool, wrap, tx, CFG, EMAIL, hit }) {
     const finalDest = bk?.place_of_delivery || dr?.final_destination || bl?.final_destination || '';
     const country = consignee.country && consignee.country !== 'US' ? consignee.country : await countryOf(db, tr?.pod_code, finalDest, pod);
     consignee.country = consignee.country || country;
+    const motCode = dr ? (dr.kind === 'roro' ? '10' : '11') : MOT_BY_MODE[mode] || (mode ? '' : '11');
+    const un = await unlading(ref, { dr_id: dr?.id || null, bl_id: bl?.id || null, mot: motCode, country }).catch(() => null), unl = un?.same[0]?.code || '';
     const carrierName = bk?.carrier_name || bk?.confirmed_carrier || dr?.carrier || bl?.carrier || '';
     const scac = (SCAC_BY_NAME.find(([re]) => re.test(carrierName)) || [])[1] || (carrierName ? (await db.query("SELECT upper(scac) AS s FROM mgl.crm_org WHERE scac ~ '^[A-Za-z]{4}$' AND (lower(name) = lower($1) OR lower(name) LIKE lower($1) || ' %') LIMIT 1", [carrierName]).catch(() => ({ rows: [] }))).rows[0]?.s : '') || '';
     const cut = [dr?.doc_cutoff, vehicles.length ? dr?.title_cutoff : null].filter(Boolean).sort()[0] || dr?.port_cutoff || null;
     const shipment = { filing_type: 'standard', related: '', hazmat: /^(y|yes|true)$/i.test(String(F.hazardous || '')) || F.un_no ? 'Y' : 'N', state_origin: usppi.state && R.STATES.includes(usppi.state) ? usppi.state : co.state_origin,
-      country_dest: country, inbond: '70', mot: dr ? (dr.kind === 'roro' ? '10' : '11') : MOT_BY_MODE[mode] || (mode ? '' : '11'), port_export: portExport(tr?.pol_code, pol, mode), port_unlading: '',
+      country_dest: country, inbond: '70', mot: motCode, port_export: portExport(tr?.pol_code, pol, mode), port_unlading: unl,
       depart_date: bk?.confirmed_etd || bk?.etd || (bl?.etd || '').slice(0, 10) || (/^\d{4}-\d{2}-\d{2}/.test(form.etd || '') ? form.etd.slice(0, 10) : ''), depart_time: '',
       carrier_scac: scac, vessel: bk?.vessel || dr?.vessel || bl?.vessel || '', voyage: dr?.voyage || bl?.voyage || form.voyage || '',
       transport_ref: bk?.rq_booking_no || bk?.carrier_booking_no || dr?.booking_no || bl?.carrier_booking_no || '', exemption: '' };
-    src.shipment = [bk && 'Booking', dr && 'Dock receipt ' + dr.dr_no, bl && 'B/L ' + (bl.hbl_no || ''), tr?.pod_code && 'Tracking'].filter(Boolean).join(' · ');
+    src.shipment = [bk && 'Booking', dr && 'Dock receipt ' + dr.dr_no, bl && 'B/L ' + (bl.hbl_no || ''), tr?.pod_code && 'Tracking', unl && 'MGL’s accepted filings (port of unlading)'].filter(Boolean).join(' · ');
     /* commodities, vehicles, equipment */
     let lines = [], veh = [], equipment = [];
     if (vehicles.length) {
@@ -615,7 +643,7 @@ module.exports = function aes(app, { pool, wrap, tx, CFG, EMAIL, hit }) {
   /* one filing, with everything the page shows */
   app.get('/api/aes/:id', wrap(async (req, res) => {
     const id = okFid(req.params.id), f = await loadOne(id), w = R.normalize(f.payload.w);
-    const [X, tx_, resp, evs, links, c, co] = await Promise.all([extras(pool, [f]),
+    const [X, tx_, resp, evs, links, c, co, un] = await Promise.all([extras(pool, [f]),
       pool.query('SELECT id, action, channel, environment, body, hash, second_check, checked_by, outcome, http_status, provider_ref, message, sent_by, sent_at, done_at FROM mgl.aes_transmission WHERE filing_id = $1 ORDER BY sent_at DESC, id DESC', [id]).then(r => r.rows),
       pool.query('SELECT id, transmission_id, kind, for_action, code, message, itn, via, received_at, recorded_by FROM mgl.aes_response WHERE filing_id = $1 ORDER BY received_at DESC, id DESC', [id]).then(r => r.rows),
       pool.query('SELECT kind, text, actor, at FROM mgl.aes_event WHERE filing_id = $1 ORDER BY at DESC, id DESC LIMIT 200', [id]).then(r => r.rows),
@@ -625,7 +653,7 @@ module.exports = function aes(app, { pool, wrap, tx, CFG, EMAIL, hit }) {
         pool.query('SELECT status FROM mgl.booking WHERE mgl_ref = $1', [f.mgl_ref]).then(r => r.rows[0] || null),
         pool.query('SELECT status FROM mgl.track_shipment WHERE mgl_ref = $1', [f.mgl_ref]).then(r => r.rows[0] || null).catch(() => null),
         pool.query('SELECT id, srn, status, itn FROM mgl.aes_filing WHERE mgl_ref = $1 AND id <> $2 ORDER BY id', [f.mgl_ref, id]).then(r => r.rows)]),
-      P.conf(), company()]);
+      P.conf(), company(), unlading(f.mgl_ref, { dr_id: f.dr_id, bl_id: f.bl_id, mot: w.shipment.mot, country: w.shipment.country_dest }).catch(e => { console.error('AES unlading:', e.message); return null; })]);
     const x = X.get(String(id)) || {}, t = await targets(pool, f);
     w.agent = fill({ ...w.agent }, co.agent);
     const issues = R.check(w, { srn: f.srn, now: nowNY(), cutoff: ts16(f.cutoff_at), sent: !!f.sent_at });
@@ -633,7 +661,7 @@ module.exports = function aes(app, { pool, wrap, tx, CFG, EMAIL, hit }) {
         checked_at: f.checked_at, sent_by: f.sent_by, provider_ref: f.provider_ref, response_msg: f.response_msg, cancel_reason: f.cancel_reason, note: f.note, created_by: f.created_by, created_at: f.created_at,
         cutoff_at: ts16(f.cutoff_at), dr_id: f.dr_id, bl_id: f.bl_id, booking_id: f.booking_id, poa: x.poa || null, deadline: R.deadline(w, { cutoff: ts16(f.cutoff_at) }), exemptions: R.exemptions(w) },
       issues, transmissions: tx_, responses: resp, events: evs, writes_to: t,
-      links: { drs: links[0], bls: links[1], booking: links[2], tracking: links[3], other_filings: links[4] },
+      links: { drs: links[0], bls: links[1], booking: links[2], tracking: links[3], other_filings: links[4] }, unlading: un,
       channel: c.channel, environment: c.env, api_ready: c.channel === 'ace' || !!c.url, agent: co.agent, me: req.user, now: nowNY() });
   }));
   /* save the worksheet */
